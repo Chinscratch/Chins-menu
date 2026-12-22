@@ -1,6 +1,6 @@
 --[[
 	=====================================================================
-	  CHIN'S MENU  v6.0
+	  CHIN'S MENU  v7.0
 	  Made by chinscratch
 	=====================================================================
 	One LocalScript. Put it in StarterPlayer > StarterPlayerScripts.
@@ -22,6 +22,9 @@
 	  B ................. swarm the selected player (pick them in the Players tab)
 	  Hold G ............ grapple hook (when Grapple Hook is on)
 	  ; ................. command bar (type "fly", "tp bob", "fling all"...)
+	  H ................. ground pound, in the air (when Ground Pound is on)
+	  Hold R ............ rewind time (when Rewind is on)
+	  Alt + Click ....... walk to that spot (when Alt + Click To Walk is on)
 
 	Every feature switch can get its own key: Settings > Mod Keybinds.
 	Click a key box and press a key to bind it, or press the X to unbind it.
@@ -45,7 +48,7 @@ local rng = Random.new()
 ---------------------------------------------------------------------------
 local MENU_NAME_1, MENU_NAME_2 = "CHIN'S", "MENU"
 local CREATOR = "chinscratch"
-local VERSION = "6.0"
+local VERSION = "7.0"
 local RANK_NAME = "ADMIN"
 
 local KEYBINDS = {
@@ -62,6 +65,8 @@ local KEYBINDS = {
 	Swarm = Enum.KeyCode.B,
 	Grapple = Enum.KeyCode.G,
 	CommandBar = Enum.KeyCode.Semicolon,
+	GroundPound = Enum.KeyCode.H,
+	Rewind = Enum.KeyCode.R,
 }
 local DEFAULT_KEYBINDS = table.clone(KEYBINDS)
 
@@ -164,6 +169,63 @@ local DEFAULT_GRAVITY = workspace.Gravity
 local DEFAULT_FOV = camera.FieldOfView
 
 local State = {
+	LongJump = false,
+	LongJumpPower = 60,
+	GroundPound = false,
+	IceSkates = false,
+	Hoverboard = false,
+	HoverHeight = 3,
+	WaterWalk = false,
+	Rewind = false,
+	RewindSeconds = 6,
+	ClickWalk = false,
+	KillCounter = false,
+	KillEffect = "None",
+	KillEffectEveryone = false,
+	HitMarkers = false,
+	HitSound = true,
+	DangerSense = false,
+	DangerRange = 80,
+	LowHealthWarning = false,
+	AutoEquip = false,
+	Vignette = false,
+	VignetteStrength = 45,
+	Shoulder = false,
+	ShoulderSide = 1.8,
+	PlayerTrails = false,
+	ToolESP = false,
+	Footprints = false,
+	AvatarParticles = false,
+	AvatarStyle = "Pop Up",
+	AvatarWhich = "Both",
+	AvatarCount = 8,
+	AvatarSize = 2.5,
+	AvatarSpeed = 1,
+	AvatarQuality = "Low",
+	Balloon = false,
+	Mood = "None",
+	CustomTitle = "",
+	MusicVolume = 50,
+	MusicLoop = true,
+	OrbitCam = false,
+	OrbitCamSpeed = 1,
+	OrbitCamDistance = 18,
+	SwarmPattern = "Circle",
+	TargetLine = false,
+	LookAtTarget = false,
+	PathTracker = false,
+	HideTarget = false,
+	BuildMode = false,
+	BuildSize = 4,
+	BuildColor = Color3.fromRGB(220, 40, 50),
+	BuildMaterial = "Plastic",
+	TrampolinePower = 140,
+	WindStrength = 0,
+	WindDirection = 0,
+	CloudCover = 0.6,
+	CloudDensity = 0.5,
+	CloudColor = Color3.fromRGB(255, 255, 255),
+	WaterColor = nil,
 	Swarm = false,
 	SwarmRadius = 8,
 	SwarmSpeed = 3,
@@ -309,6 +371,8 @@ local State = {
 }
 
 local Settings = {
+	BorderGlow = false,
+	WatermarkText = "",
 	Speedometer = false,
 	KeysOverlay = false,
 	CrosshairStyle = "Cross",
@@ -4764,9 +4828,23 @@ do -- SETTINGS: blur behind menu, UI sounds, config codes
 		Extra.knownKeys[name] = true
 	end
 
+	Extra.controlDefaults = {}
 	function Extra.registerControl(opts, api, kind)
 		if opts.Name and Extra.registerAnyControl then
 			Extra.registerAnyControl(opts.Name, api)
+		end
+		local default
+		if kind == "toggle" then
+			default = opts.Default == true
+		elseif kind == "slider" then
+			default = opts.Default or opts.Min
+		elseif kind == "dropdown" then
+			default = opts.Default or (opts.Options and opts.Options[1])
+		else
+			default = opts.Default
+		end
+		if default ~= nil then
+			table.insert(Extra.controlDefaults, { api = api, default = default })
 		end
 		if opts.NoConfig or not opts.Name then
 			return
@@ -4902,9 +4980,8 @@ do -- SWARM: float in a circle around the selected player, even while they move
 		hum.PlatformStand = true
 		angle += dt * State.SwarmSpeed
 		local t = os.clock()
-		local bob = math.sin(t * 2.5) * 1.2
 		local center = theirRoot.Position
-		local pos = center + Vector3.new(math.cos(angle) * State.SwarmRadius, State.SwarmHeight + bob, math.sin(angle) * State.SwarmRadius)
+		local pos = center + Extra.swarmOffset(angle, t)
 		char:PivotTo(CFrame.lookAt(pos, center + Vector3.new(0, State.SwarmHeight * 0.4, 0)))
 		root.AssemblyLinearVelocity = Vector3.zero
 		root.AssemblyAngularVelocity = Vector3.zero
@@ -5177,7 +5254,8 @@ do -- HUD extras: speedometer + position, keybinds overlay
 	local ACTION_KEYS = {
 		{ "TogglePanel", "Menu" }, { "Dash", "Dash" }, { "Blink", "Blink" }, { "Zoom", "Zoom" },
 		{ "Sprint", "Sprint" }, { "Grapple", "Grapple" }, { "Fireball", "Fireball" },
-		{ "CommandBar", "Commands" }, { "HideAll", "Hide All" }, { "Panic", "Panic" },
+		{ "CommandBar", "Commands" }, { "GroundPound", "Ground Pound" }, { "Rewind", "Rewind" },
+		{ "HideAll", "Hide All" }, { "Panic", "Panic" },
 	}
 
 	local timer = 0
@@ -5277,7 +5355,7 @@ do -- FUN: fireball, statues, bubble shield, bouncy
 	end
 
 	local statues = {}
-	function Extra.spawnStatue(gold)
+	function Extra.spawnStatue(gold, cf, quiet)
 		local char = player.Character
 		if not char then
 			return
@@ -5313,9 +5391,14 @@ do -- FUN: fireball, statues, bubble shield, bouncy
 			hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 		end
 		clone.Name = "ChinsStatue"
+		if cf then
+			clone:PivotTo(cf)
+		end
 		clone.Parent = fxFolder
 		table.insert(statues, clone)
-		notify("Statue", (gold and "Gold statue" or "Clone") .. " placed. Only you can see it.")
+		if not quiet then
+			notify("Statue", (gold and "Gold statue" or "Clone") .. " placed. Only you can see it.")
+		end
 	end
 
 	function Extra.clearStatues()
@@ -5377,6 +5460,7 @@ do -- COMMAND BAR (press ; then type a command, like "fly" or "tp bob")
 	local function control(name)
 		return controlByName[name]
 	end
+	Extra.getControl = control
 	local function setControl(name, value)
 		local c = control(name)
 		if c then
@@ -5509,6 +5593,31 @@ do -- COMMAND BAR (press ; then type a command, like "fly" or "tp bob")
 			end
 			notify("Command", "Weather can be: clear, rain, snow, ash, sakura, embers.")
 		end },
+		{ "avatars", "avatars", "Toggle your avatar particles", function()
+			local c = control("Avatar Particles")
+			if c then
+				c.Set(not c.Get())
+			end
+		end },
+		{ "burst", "burst", "Avatar burst!", function() Extra.avatarBurst() end },
+		{ "random", "random", "Teleport to a random player", function() Extra.teleportRandom() end },
+		{ "friends", "friends", "Which of your friends are here", function() task.spawn(Extra.findFriends) end },
+		{ "trampoline", "trampoline", "Spawn a trampoline in front of you", function() Extra.spawnTrampoline() end },
+		{ "dancefloor", "dancefloor", "Spawn a dance floor", function() Extra.danceFloor() end },
+		{ "clones", "clones", "Spawn a clone army", function() Extra.cloneArmy() end },
+		{ "title", "title <text>", "Put a title over your head", function(a) State.CustomTitle = string.sub(table.concat(a, " "), 1, 40) end },
+		{ "music", "music <id>", "Play a sound ID", function(a) Extra.playMusic(a[1]) end },
+		{ "stopmusic", "stopmusic", "Stop the music", function() Extra.stopMusic() end },
+		{ "filter", "filter <name>", "noir, sepia, vibrant, cold, warm...", function(a)
+			local want = string.lower(table.concat(a, " "))
+			for _, name in ipairs(Extra.FILTER_NAMES) do
+				if string.lower(name) == want then
+					setControl("Screen Filter", name)
+					return
+				end
+			end
+			notify("Command", "Filters: " .. table.concat(Extra.FILTER_NAMES, ", "))
+		end },
 		{ "panic", "panic", "Turn every feature off", function() panic() end },
 		{ "rejoin", "rejoin", "Rejoin this server", function()
 			pcall(function()
@@ -5637,6 +5746,1912 @@ do -- COMMAND BAR (press ; then type a command, like "fly" or "tp bob")
 end
 
 ---------------------------------------------------------------------------
+-- v7: PIXEL ART DATA
+---------------------------------------------------------------------------
+function Extra.richSafe(text)
+	return (string.gsub(string.gsub(string.gsub(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"))
+end
+-- pixel art baked from your two pictures (made by chinscratch's request)
+Extra.PIXEL_ART = {
+	Cat = {
+		palette = { "989998", "99847e", "ab9994", "92726a", "7b6059", "f2e9e9", "e1d6d3", "bbadaa", "fefcfb", "ccc0bc", "b6967d", "5d5a5a", "d1b7a5", "804942", "6a2f2a", "78797a", "5c4c43", "343436", "454a4e", "530a05", "2f1d1d", "5a1612", "c5a895", "e2969e", "696b6e", "151414", "868889", "1b1f22", "9aa9ab", "fee8d1", "eecdb1", "010202", "4b606d", "203142", "7a9d9d", "a4c1c1", "1e456c", "275785", "639b98" },
+		full = { w = 57, h = 58, data = "RABBASACBBUABBAwADBBQBBBARBBBBSBBCCTBBBDUBBBEVBBBDWBBBCjBBBFkBBBGuBBBBvBBBEwBBDDxBCBCzBBCBQCBBBRCBBDTCBBBUCCBEWCBCDXCBBBYCBBCZCBBAcCBBHdCBBGeCHBIlCBBFmCBBGnCBBJoCBBHpCBDCqCCBHsCBBCtCBBDuCCCExCBBByCBBCQDCBDSDBBBTDCBDVDBBEXDCBBZDBBKaDBBHbDBBGcDBBFdDGBIjDCBFlDDBGoDBBJqDBCBrDBBCsDBBDtDBBLxDCBBzDBBDPEBBHQEFBDVEBBBWEDBCZEBBMaEDBGdEBBFeEDBIhECBFjECBGlEBBJmEBBHnEBBAoEBBBrEFBEwEEBDNFBBBOFBBNPFBBOQFBDERFDBDUFBBBVFDBCYFBBMZFBBJaFBBCbFCBPdFBCCeFBBFfFBBIgFCBFiFBDGjFDCJmFBCAnFBBQoFBBRpFBBSqFBBPrFBBBsFFBExFDBDMGBBENGDBTRGCBDTGBBBUGDBCXGBBMYGBBGZGBBAaGBBLbGCCReGBBGfGCBIhGBCFnGBBEoGBBUpGCCRrGBBAsGBBCtGBBLuGBBQvGEBEzGBED0GBBCLHBBBMHBBVNHBBTOHCBVRHBBDSHBBBTHCBCVHBBBWHBBHXHBBFYHBBIZHBBGaHBBAdHBBFeHDBIjHEBJnHBBHoHBBPrHCBJtHBBBuHCBQwHDBELIBBNMIBETNIBCVOIBCTPIBCVQIBBDRIBBBSICBCUIBBBVIBBCWIBBGXIJBIgIBBJhICBWjICBClIDCJoIFBGtIBBJuIBBBvICBQxICBEKJBBHLJBCOQJBCNRJDBBUJBBCVJBBGWJJBIfJBBGgJBBChJBBDiJCBXkJBBCoJGBGuJBCJvJBBBwJDBQNKCCVPKBETRKBBBSKBBDTKBBBUKBBGVKBBIWKBBFXKEBGbKDBFeKBBGfKBBJgKBBHhKBCBiKBBEjKBCBkKBBHlKGBJrKBBHsKBBJtKBBHvKBBHwKBBPxKCBQzKBDE0KBBCLLBBNQLBGORLBBDSLBBETLBBCULCBGWLBBJXLEBHbLCBJdLDBHgLBBCiLBBYkLBBClLFBHqLCBCsLEBHwLBBCxLBBEyLBCQLMBBBMMBBVNMBCTOMBCVRMCCETMBBHUMBBJVMDBHYMBBCZMCBBbMBBYcMBBCdMBBYeMCBBgMBBYhMEBBlMBBYmMCBBoMBBYpMBBBqMBBYrMBBBsMFBHxMBBBMNBBETNBDCUNFBHZNBBCaNGBBgNFBClNFBBqNBBCrNGBHxNBBCyNCBEMOBBHNOBBOOOCCTROBBLSOBCEUOTBHnOCBCpOJBHyOBBDzOBDYNPBBDRPBDQUPeBHyPBBBNQBBHOQBBOPQBCTSQBBDTQfDHyQBBDORBBDQRBBVSRBBByRBBBzRBBPPSBBNQSBBTRSBBNSSBCCySBBCPTBBCQTBBVRTBBOTTgBHQUBBNRUBBTSUBBETUfBHQVBBCRVCBVTVBBBUVcCHwVBBJxVBCHRWBBESWBBTTWBBOwWBBCRXBBHSXBBOTXBCTUXBBEVXaBHvXBBBwXBBVxXBBBSYBBDUYBBVVYBBDWYYBHuYBBCvYBBOwYBBTxYBBESZBBJTZBBNUZBBTVZBBVWZBBDXZWBHtZBBCuZBBOvZCBTxZBBOyZBBHTaBBBUaBBVVaBBQWaBBSXaBBYYaUBHsaBBBtaBBRuaBBZvaBBVwaBBTxaBBVyaBBBTbBBAUbBBEVbBBSWbBBRXbBBZYbBBRZbBBaabQBHqbBBCrbBBLsbBBbtbDBZwbCBTybBDDTcBBPUcBBLVcBBbWcEBZacBBQbcBBCccEBHgcBBJhcCBHjcBBJkcBBHlcBBJmcDBHpcBBaqcBBRrcGBZxcBBTSdBBGTdBBMUdBBKVdBBEWdBBQXdEBZbdBBbcdBBSddCBLfdBBQgdBBahdBBcidBBPjdBBYkdBBPldCBYndBBaodBBRpdIBZxdBBOReBBGSeBBdTeBBeUeBBMVeBBWWeBBKXeBBDYeBBQZeDBZceBBbdeBBZeeDBfheBBgieBBSjeCBhleBBZmeBBbneBBgoeHBZveBBRweBBDxeBBKyeBBWQfBBGRfBBdSfBBeTfBBMUfFBKZfBBEafBBZbfDBbefBBZffDBfifBBhjfBBSkfBBRlfBBbmfBBZnfBCSofBEbpfEBZtfBBUufBBEvfEBKzfBBMPgBBGQgBBdRgBBeSgBBMTgBBWUgGBKagBBRbgEBbfgEBfjgBBZkgBBhlgCBbpgDBZsgBBQtgHBK0gBBMPhBBdQhBBeRhBBMShBBWThGBKZhBBDahBFUbhBBbchBBRdhBBbehBBgfhBBSghEBfkhBBblhBBYmhCBSphBCZqhBCUrhBBDshJBK1hBBMOiBBdPiBBeQiBBMRiBBWSiHBKZiBBObiBCZciBCSdiBBgeiBBYfiBBggiBBRhiBBSiiCBfkiBBZliBBSmiCBgriLBK2iBBMNjBBGOjBBePjBBMQjBBWRjHBKYjBBDZjBBVdjBBPejBBifjBBYgjBCLhjBBYijBBbjjBBfkjCBSmjBBYnjBBgojCDbqjBBZrjBBOsjLBK3jBBHMkBBGNkBBeOkCBWQkIBKYkBBVZkBBTbkBCbckBBhdkBBiekBBYfkBBRhkBBiikBBYjkBBRkkBBSlkBBjmkBBcnkBChqkBBUrkBBTskBBNtkLBK4kBBHMlBBJNlBCMOlJBKXlBCNYlBCTZlBCVclCBhelCBfglBBbhlBBPilBBijlBBgklBBPllBBcmlBBYqlBBZrlCBTtlBBEulKBK4lBBMHmBBYImBBLJmBBPOmIBKWmBBWamCBbcmBBhdmFBfimBBZjmBBRkmCBPmmBBgnmEBbrmBBVsmBBTtmBBVumBBDvmJBK4mBBHBnCBLDnDBPGnBBLHnCBRJnBBLNnBBJOnBBWPnGBKVnBBWWnBBJXnBBCYnBBOZnBBTanBBUbnCBbdnDBZgnBBhhnCBkjnBBhknBBblnBBRmnBBhnnCBbpnBBZqnBBbrnBBLsnBBVtnBBTunBBOvnIBK3nBBHAoBCYBoBBRCoEBSGoBBRHoBCSIoBBPJoBBaKoCBcOoBBJPoBBHQoEBKUoBBWVoBBJYoBBCZoBBEaoBBRboBBZcoCBbeoBBZfoBBbgoEBlkoBBhloCCZnoBCbooBBZpoBBbqoBBSroBBPsoBBOtoCBTvoBBNwoFBK1oBBW2oBBMBpGBRIpCBaKpGBAQpDBHTpBBMUpBBJZpBBHapBBAbpBBRcpDBZfpBChgpECkkpBCbopBBRppBBLqpBBPrpBBEspCBVupBBTvpBBVwpBBBxpBBMypCBW0pBBH1pBBJBqBBPCqBBYDqCBSFqCBRHqBCLIqDBPLqDBaOqBBAPqBBaQqBBARqBBcZqCBAbqBBPcqBBLdqBBReqBBZlqBBZmqBBSnqBBLoqBBYpqCBPrqBCQsqCBTuqBBOvqBBDyqBBJFrBBSGrBCRIrBCPJrBBaKrEBPOrDBaRrCBAZrBCAarBCabrDBPerBBLfrBBSgrEBhkrBBRlrBBLmrFBPsrBBVtrBBEFsBBYHsBBSJsBBcKsFBaPsBBPQsCBabsFBPgsBBLhsCBRjsBBLksIBPssBBBGtBBLHtBBYOtCBAZtBBcatBBAbtHBPitCBAktGBaqtCBAZuBCHauBBcbuCBAduEBahuBBAiuBCHjuJBAavICAjvIBArvBCcYwBBjZwBBciwCBckwGBAqwBCiXxBCGYxBBJZxBBiaxBBmbxCBidxDBAgxCBiixBBcjxBBikxGBmrxBBHYyBEeZyBBWayBBAbyBBicyBBmdyDBigyBBmhyBBAiyBCMjyBBWkyBBClyEBApyBBCqyBBWryBEMZzJBWjzIDWZ0ICWh0CBMh1CBJY2BBJZ2BBMa2GBWg2BBJj2BCJk2GBWq2BBMr2BBJZ3BBJa3FBWf3CBJk3BBMl3FBWq3BBJa4BBJb4EBMf4BBJk4CBJm4DBMp4BBJb5DBJm5DBJ" },
+		small = { w = 28, h = 29, data = "IABBAJABCBKABCEXABCEYACBBIBBBDLBBBDMBBBBNBCBHPBDBISBBBFTBBBGUBBBCVBBBHWBBBDYBBBDZBBBBHCBBOICCBDKCBBBLCBBCMCBBMNCBBGOCBBPPCBCIQCBCFRCBBGSCBBJTCBBAUCBBRVCBBBWCCBEYCCBDGDCETIDBBEJDBBBKDCBCMDBBGNDCBRRDCBJTDBBEUDCBRWDBBLXDBBQYDCBEFEBCOIECBBKEBBCLEFBIQEBBDREBBXSEBBCTEBBJUEDBGXEBBBYEBBQZEBBDIFBDOJFBDEKFBBGLFDBHOFBBFPFBBHQFCBBSFDBHVFBBCWFCBHYFCBQKGCBHMGBBCNGDBBQGBBCRGEBBVGBBYWGDBHZGBBEGHBBOHHBCTKHPBHZHBCYIIBBQJIQBHHJBBNIJBCTJJBBCKJPCHZJBBCJKBBVILBBEJLBCTKLOBHYLBBVKMBCVLMMBHXMBBOYMBCTJNBBBLNBBZMNKBHWNCBZZNBCDJOBBPKOBBbLODBZOOCBHQOBBaROCBYTOBBHUOFBZIPBBGJPBBeKPCBKMPCBZOPBBbPPCBfRPBBhSPGBZYPCBKHQBBGIQBBeJQBBWKQDBKNQCBbPQDBfSQBBbTQBBSUQCBZWQEBKaQBBMHRBBeIRBBWJRDBKMRBBVNRBBZORBBSPRBBYQRBBRRRBBfSRBCSTRBBgURBCbVRBBZWRGBKGSBCMHSFBKMSBCTNSBCbOSBBhPSBBfQSBBbRSBBRTSBBhVSCBTXSFCKBTBBLCTBBPDTBBRETBBLHTEBKLTBBNOTDBfRTBBZSTBBPTTDBbWTBBTAUEBREUBBaFUDBAIUCBKKUBBJMUBBENUBBROUCBZQUCBkSUDBZVUBBPWUBBVXUBBTYUDBKBVCBSDVBCREVDBPHVBBaIVBBAMVBCANVCBPPVBBZQVCBhSVBBZTVCBPVVBBQWVBBTXVBBOEWBBPFWCBaHWBBAIWBBaNWEBPRWBBASWEBPMXBBHNXCBAPXBBaQXGBAMYBBiNYDBAQYBBiRYBBcSYDBmVYBBiMZDBWPZBBiQZDBWTZBBAUZCBWMaKBWMbBBJNbDBWQbCBJSbDBWVbBBJNcBBJOcCBMScBBJTcBBMUcBBJ" },
+	},
+	CoolGuy = {
+		palette = { "f1e7ae", "d5c571", "c6b160", "ac8e3e", "bda546", "99752b", "865a1f", "7b4b18", "4d3127", "62437b", "745186", "474656", "57433a", "231754", "3b2974", "4d2814", "090c27", "8a664d", "1c1b24", "111116", "b59885", "07070a", "a88a6f", "c9ac97", "8e7364", "bea28d", "70584f", "34323c", "787582", "12254e", "948582", "32231f", "193163", "1c3f7d", "606475", "46547e", "214f98", "2b5ea9", "848a9c" },
+		full = { w = 33, h = 60, data = "PABBASABBBTABBCNBBBCOBDBBRBBBCSBCBDVBBBEWBBBFLCBBCMCBBENCBBDOCBBFPCBBGQCBBERCBBFSCBCGTCCBEVCCBGKDCBEMDBBDNDBBGODCBHQDBBFRDBCHTDCBFVDBBDKECBDMEBBGNECBHPECBGSEBBFTEBBHUEBBFVECBEKFBCDLFBBFMFBBHNFBBGOFDCHRFDBGUFCBFWFBCGXFBBFLGBCHMGCBGRGEBGVGBBHXGBBDKHBCFMHDBGPHCBDRHBBFSHCBGUHBBHVHCBGXHBBFJIBDDLIBBIMIBBJNIBBKOIBBJPIBBLQIBBFRIBBLSIBBJTIBBKUIBBJVIBBMWIBBHXIBDGKJBCHLJBBNMJDBOPJBBNQJBBHRJBBNSJDBOVJBBNWJBCPLKFBQQKBBRRKBBSSKEBQJLCBDLLBBTMLDBQPLBBIQLBBURLBBMSLBBVTLCBQVLBBVWLBBRXLBCFKMBBCLMBBRMMCBMOMBBRPMDBUSMBBRTMCBMVMBBRWMBCWKNBBULNBBXMNCBUONFBYTNDBUKOCCZMOCBWOOBBRPOEBaTOEBWMPLBWLQBBZMQBBUNQIBWVQCBULRBBYMRBBWNRIBUVRBBWWRBBYBSGBbJSBBSKSBBbLSBBaMSCBbOSBBcPSBBXQSBCZRSBBXSSBBUTSDBbWSBBaXSBBbYSBBSbSEBbfSBBSBTGBTHTBBSITBBTJTBBVKTBBSLTBBMMTBCSNTBFVOTBBdPTBBeRTBBUSTBBLTTCBVVTBEfWTBBMXTBDTYTBBVZTCBSbTFBTBUBBTCUIBVKUBDTLUBEIOUBDgPUBBhQUBBiRUBBjSUBBhTUBGQUUBGVWUBDIYUICVBVJBVMVBDfPVEBkBWBBTCWIBVPWBCkQWCBlSWBBhXWJFVBXKDVOXBBdQXBBhRXCBgVXCBILYCBINYCBVPYCBQRYBBVSYBBgVYBGIWYBDfLZBDfMZBGINZEBVRZBBQSZBBdBaBBTCaJBVNaBCTOaDBVRaCCQTaBDVUaBCTgaBBTBbKBVObCBQQbBBTWbBBSXbBBTYbJBVBcBBaCcCBMEcBBbFcCBfHcBBSIcBBTJcBBVKcCBTNcBBSOcDBdRcBBgScBBQUcBCfWcEBTacBBSbcCBfdcCBbfcCBMAdCBXCdEBZGdCBUIdBBYJdDDTNdBCfOdBFgPdCBkRdBBhSdBCdTdBBQWdBETXdBFVYdBEMZdDBUcdDBZfdBBXgdBBZAeCEZCeGFUIeBGWPeDFkTeBCTUeCBIZeBGZaeFFUfeBFZgeBFUMfBCfNfBCISfBEhUfBCIVfBBfJgCBTLgBBVTgBCSVgBBSJhBBTKhCBVMhBBTNhBBPUhBBPVhCBTYhBBbAiBBUBiBBZJiBBSKiDBTNiBBfOiBBbTiCBfViDBTYiBBMAjIBUJjEBSNjBBTOjBEgPjDBlSjBBkTjBBSUjBBTVjDBSYjBBbajHBUAkCBXCkFBZHkBBXIkBBUJkBCVKkDCTNkBCVPkDBkSkBDhTkBDTUkBDVVkCBTXkBBVYkBCfZkBCXakFBZfkBBXgkBBZAlGBZGlCBUIlBBWPlBBkQlBBlRlBBkVlDBTalBBZblEBUflBBZglBBUAmIBUJmBBTKmBBSLmDBTPmDBkVmEBTZmCBZbmGBUJnBCLKnBCiLnDBSOnBBbPnBBLQnBBTRnBBbSnBBLTnFBSYnBBTIoBCVLoBDTMoEBSQoCBTSoEBSWoDBTJpBBmKpBBLMpDCSPpBETRpICTIqBBTJqCBbIrBBLJrBCiKrBDTLrECSSrIDTIsBBbHtBBVItBCLJtBDbLtDBSOtCBTHuBBTKuDBVNuCBTSuBBVTuCBTVuFBVHvBCSIvBBcKvCBSMvBBTNvCBVSvDBVVvBBTWvEBSIwBBbJwBBVKwBBTLwDBSOwBBTSwBBTTwEBSXwBBTYwCBVHxBBbIxBBLJxGCVTxIFVGyBDVHyBBLIyBCbHzBBiJzFCVH0CBTG1IBVG2DBTJ2FBVT2GBVZ2CBTL3BBSM3BBVU3BBVV3BBSM4BBSU4BBS" },
+		small = { w = 16, h = 30, data = "HABBBIABBCJABBDFBBBEGBBBDHBBBHIBBBFJBCBGFCBBDGCDBHJCBCGKCBBFLCBDGFDBBHGDBBGHDCBHKDBBHEEBCDFEBBNGEBBOHECBNJEBBOKEBBNFFBBTGFCBQIFBBSJFCBQLFBBPFGBBRGGBBMHGCBYJGBBMKGBBULGBBWFHBBZGHCBWIHBBaJHDBWFIBBYGIFBWLIBBYAJEBTEJBBVFJBBSGJBBbHJBBdIJBBZJJBBVKJBBbLJBCTMJBBSNJDBTAKFCVFKBBTGKBCVHKBBgIKBBkJKBDQKKBBVMKEBVFLBBIHLBBkILBBlKLGCVAMJBVANGBVGNBBTHNBBVINBBQJNBBVKNBBTLNFBVAOBBXBOBBMCOBBZDOBBUEOCCTGOBBIHOCBdJOBBQKOBBfLOCBTNOBBUOOBBZPOBBbAPBCZBPDCUGPBBfHPBCgIPBFkJPBBTKPBBILPBCVMPBBMNPDDUEQBBTFQBBVGQBBTJQBCSKQBBTMQBCZAREBUERBBSFRCBTHRBBbKRCBTASDBZDSBBUESBBVFSBBTGSBBVHSBBgJSBCTKSBBVLSBBTMSBBfNSBBZOSBBUPSBBZATEBUETBBTFTBBSGTBBTHTBBbKTBBSLTCBTNTDBUEUBBVFUBBTGUCBSIUFBTEVCBTGVBCSHVBCTJVECTEWBCbFWBBTDXBBTFXDBVJXECVDYBBSEYEBVDZECVJZFCVDbBBTEbDBVKbDBV" },
+	},
+}
+
+---------------------------------------------------------------------------
+-- v7: YOUR AVATARS (pixel art baked into the script)
+---------------------------------------------------------------------------
+do
+	local B64 = {}
+	local ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	for i = 1, #ALPHA do
+		B64[string.byte(ALPHA, i)] = i - 1
+	end
+	local templates = {}
+	Extra.AVATARS = { "Cat", "CoolGuy" }
+	Extra.AVATAR_TITLES = { Cat = "Cat", CoolGuy = "Cool Guy" }
+
+	local function image(name, quality)
+		local art = Extra.PIXEL_ART[name]
+		return art, art[quality] or art.full
+	end
+
+	function Extra.pixelAspect(name, quality)
+		local _, img = image(name, quality)
+		return img.w / img.h
+	end
+
+	-- a Frame that draws one of your avatars and fills whatever size it is given
+	function Extra.pixelArt(name, quality, transparency)
+		transparency = transparency or 0
+		local key = name .. "|" .. quality .. "|" .. transparency
+		local template = templates[key]
+		if not template then
+			local art, img = image(name, quality)
+			local colors = {}
+			for i, hexValue in ipairs(art.palette) do
+				colors[i - 1] = Color3.fromHex(hexValue)
+			end
+			-- solid pictures overlap each pixel by 1 so no seams show
+			local overlap = transparency == 0 and 1 or 0
+			template = create("Frame", {
+				Name = "PixelArt_" .. name,
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				Size = UDim2.fromScale(1, 1),
+			}, {
+				create("UIAspectRatioConstraint", { AspectRatio = img.w / img.h }),
+			})
+			local data = img.data
+			for i = 1, #data, 5 do
+				local x = B64[string.byte(data, i)]
+				local y = B64[string.byte(data, i + 1)]
+				local w = B64[string.byte(data, i + 2)]
+				local h = B64[string.byte(data, i + 3)]
+				local c = B64[string.byte(data, i + 4)]
+				create("Frame", {
+					BorderSizePixel = 0,
+					BackgroundColor3 = colors[c],
+					BackgroundTransparency = transparency,
+					Position = UDim2.fromScale(x / img.w, y / img.h),
+					Size = UDim2.new(w / img.w, overlap, h / img.h, overlap),
+					Parent = template,
+				})
+			end
+			templates[key] = template
+		end
+		return template:Clone()
+	end
+end
+
+do -- AVATAR PARTICLES: your pictures pop up around your character (only you see them)
+	local live = {}
+	local bursts = {}
+	local builtKey = ""
+
+	local function easeOutBack(x)
+		local c = x - 1
+		return 1 + 2.70158 * c * c * c + 1.70158 * c * c
+	end
+
+	local function popScale(t, life)
+		if t < 0.25 then
+			return easeOutBack(math.clamp(t / 0.25, 0, 1))
+		elseif t > life - 0.35 then
+			return math.clamp((life - t) / 0.35, 0, 1)
+		end
+		return 1
+	end
+
+	local function avatarFor(i)
+		local which = State.AvatarWhich
+		if which == "Cat" then
+			return "Cat"
+		elseif which == "Cool Guy" then
+			return "CoolGuy"
+		end
+		return i % 2 == 1 and "Cat" or "CoolGuy"
+	end
+
+	local function makeOne(name, quality, height)
+		local aspect = Extra.pixelAspect(name, quality)
+		local part = fxPart({ Name = "ChinsAvatar", Size = Vector3.one * 0.2, Transparency = 1 })
+		local board = create("BillboardGui", {
+			Size = UDim2.fromScale(height * aspect, height), -- billboard scale = studs
+			LightInfluence = 0,
+			MaxDistance = 500,
+			Parent = part,
+		})
+		local art = Extra.pixelArt(name, quality)
+		local scale = create("UIScale", { Scale = 0, Parent = art })
+		art.Parent = board
+		return { part = part, scale = scale, t = 0, life = 1 }
+	end
+
+	local function clearLive()
+		for _, p in ipairs(live) do
+			p.part:Destroy()
+		end
+		table.clear(live)
+		builtKey = ""
+	end
+
+	local function spawnPop(p, base)
+		local a = rand(0, math.pi * 2)
+		local r = rand(2.5, 6)
+		p.origin = base + Vector3.new(math.cos(a) * r, rand(-2.5, 1.5), math.sin(a) * r)
+		p.t = 0
+		p.life = rand(1.4, 2.4)
+	end
+
+	local function spawnFountain(p, base)
+		local a = rand(0, math.pi * 2)
+		local out = rand(3, 8)
+		p.pos = base + Vector3.new(0, 2, 0)
+		p.vel = Vector3.new(math.cos(a) * out, rand(16, 25), math.sin(a) * out)
+	end
+
+	local function spawnRain(p, base, scatter)
+		p.pos = base + Vector3.new(rand(-14, 14), scatter and rand(-2, 18) or rand(12, 20), rand(-14, 14))
+		p.fall = rand(7, 13)
+	end
+
+	local function build(base)
+		local quality = State.AvatarQuality == "High" and "full" or "small"
+		local count = State.AvatarCount
+		if State.AvatarStyle == "Buddy" then
+			count = State.AvatarWhich == "Both" and 2 or 1
+		elseif quality == "full" then
+			count = math.min(count, 8) -- high detail pictures are heavy
+		end
+		local height = State.AvatarSize
+		if State.AvatarStyle == "Halo" then
+			height *= 0.45
+		elseif State.AvatarStyle == "Buddy" then
+			height *= 1.4
+		end
+		for i = 1, count do
+			local p = makeOne(avatarFor(i), quality, height)
+			p.index = i
+			if State.AvatarStyle == "Pop Up" then
+				spawnPop(p, base)
+				p.t = p.life * (i - 1) / count -- spread them out so they don't all pop at once
+			elseif State.AvatarStyle == "Fountain" then
+				spawnFountain(p, base)
+				p.delay = (i - 1) * 0.12
+			elseif State.AvatarStyle == "Rain" then
+				spawnRain(p, base, true)
+			else
+				p.pos = base
+			end
+			table.insert(live, p)
+		end
+	end
+
+	local function update(p, dt, clock, base, root, n)
+		local style = State.AvatarStyle
+		local speed = State.AvatarSpeed
+		local target = 1
+		local pos
+		if style == "Pop Up" then
+			p.t += dt * speed
+			if p.t >= p.life then
+				spawnPop(p, base)
+			end
+			pos = p.origin + Vector3.new(0, p.t * 1.6, 0)
+			p.scale.Scale = popScale(p.t, p.life)
+		elseif style == "Orbit" or style == "Halo" then
+			local halo = style == "Halo"
+			local a = clock * speed * (halo and 1.6 or 1.1) + p.index * math.pi * 2 / n
+			local r = halo and 1.7 or 5
+			local y = halo and 3.4 or (0.5 + math.sin(clock * 2 + p.index) * 0.7)
+			pos = base + Vector3.new(math.cos(a) * r, y, math.sin(a) * r)
+		elseif style == "Fountain" then
+			if p.delay and p.delay > 0 then
+				p.delay -= dt
+				target = 0
+				pos = base
+			else
+				p.vel += Vector3.new(0, -35 * dt * speed, 0)
+				p.pos += p.vel * dt * speed
+				if p.pos.Y < base.Y - 3 then
+					spawnFountain(p, base)
+				end
+				pos = p.pos
+			end
+		elseif style == "Rain" then
+			p.pos += Vector3.new(0, -p.fall * dt * speed, 0)
+			if p.pos.Y < base.Y - 3 or (Vector3.new(p.pos.X, 0, p.pos.Z) - Vector3.new(base.X, 0, base.Z)).Magnitude > 22 then
+				spawnRain(p, base, false)
+			end
+			pos = p.pos
+		else -- Buddy
+			local side = (p.index == 1) and 1 or -1
+			local goal = (root.CFrame * CFrame.new(side * 3.2, 1.6 + math.sin(clock * 2.2 + p.index) * 0.4, 0.8)).Position
+			p.pos = p.pos:Lerp(goal, math.min(dt * 6, 1))
+			pos = p.pos
+		end
+		if style ~= "Pop Up" then
+			p.scale.Scale += (target - p.scale.Scale) * math.min(dt * 8, 1)
+		end
+		p.part.CFrame = CFrame.new(pos)
+	end
+
+	function Extra.avatarBurst()
+		local root = getRoot()
+		if not root then
+			return
+		end
+		for i = 1, 14 do
+			local name = (State.AvatarWhich == "Cat" and "Cat") or (State.AvatarWhich == "Cool Guy" and "CoolGuy") or (i % 2 == 1 and "Cat" or "CoolGuy")
+			local p = makeOne(name, "small", State.AvatarSize)
+			local dir = Vector3.new(rand(-1, 1), rand(0.2, 1.2), rand(-1, 1))
+			if dir.Magnitude < 0.05 then
+				dir = Vector3.yAxis
+			end
+			p.pos = root.Position
+			p.vel = dir.Unit * rand(14, 26)
+			p.life = rand(1.1, 1.6)
+			table.insert(bursts, p)
+		end
+		flashAt(root.Position, T.AccentGlow, 6, 0.3)
+	end
+
+	function Extra.rebuildAvatars()
+		clearLive()
+	end
+
+	RunService.RenderStepped:Connect(function(dt)
+		local root = getRoot()
+		if State.AvatarParticles and root then
+			local key = table.concat({ State.AvatarStyle, State.AvatarWhich, State.AvatarCount, State.AvatarQuality, State.AvatarSize }, "|")
+			if key ~= builtKey then
+				clearLive()
+				build(root.Position)
+				builtKey = key
+			end
+			local clock = os.clock()
+			local n = #live
+			for _, p in ipairs(live) do
+				update(p, dt, clock, root.Position, root, n)
+			end
+		elseif #live > 0 then
+			clearLive()
+		end
+
+		for i = #bursts, 1, -1 do
+			local p = bursts[i]
+			p.t += dt
+			p.vel *= (1 - math.min(dt * 1.5, 0.5))
+			p.pos += p.vel * dt
+			p.part.CFrame = CFrame.new(p.pos)
+			p.scale.Scale = popScale(p.t, p.life)
+			if p.t >= p.life then
+				p.part:Destroy()
+				table.remove(bursts, i)
+			end
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v7: SHARED HELPERS
+---------------------------------------------------------------------------
+do
+	-- runs fn(plr, char, hum) for every character, now and later
+	local charHooks = {}
+	function Extra.onAnyCharacter(fn)
+		table.insert(charHooks, fn)
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local char = plr.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hum then
+				task.spawn(fn, plr, char, hum)
+			end
+		end
+	end
+	local function hook(plr)
+		plr.CharacterAdded:Connect(function(char)
+			local hum = char:WaitForChild("Humanoid", 10)
+			if hum and hum:IsA("Humanoid") then
+				for _, fn in ipairs(charHooks) do
+					task.spawn(fn, plr, char, hum)
+				end
+			end
+		end)
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		hook(plr)
+	end
+	Players.PlayerAdded:Connect(hook)
+
+	function Extra.creatorOf(hum)
+		local tag = hum:FindFirstChild("creator")
+		local value = tag and tag:IsA("ObjectValue") and tag.Value
+		if value and value:IsA("Player") then
+			return value
+		end
+		return nil
+	end
+
+	-- screen edge glow, used by Vignette, Danger Sense and Low Health Warning
+	local edges = {}
+	local EDGE_LAYOUT = {
+		{ UDim2.fromScale(0, 0), UDim2.new(1, 0, 0.22, 0), 90 },
+		{ UDim2.fromScale(0, 0.78), UDim2.new(1, 0, 0.22, 0), -90 },
+		{ UDim2.fromScale(0, 0), UDim2.new(0.16, 0, 1, 0), 0 },
+		{ UDim2.fromScale(0.84, 0), UDim2.new(0.16, 0, 1, 0), 180 },
+	}
+	local edgeHolder = create("Frame", {
+		Name = "ScreenEdges",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 0,
+		Parent = gui,
+	})
+	for i, e in ipairs(EDGE_LAYOUT) do
+		local f = create("Frame", {
+			Position = e[1],
+			Size = e[2],
+			BorderSizePixel = 0,
+			BackgroundColor3 = T.Black,
+			BackgroundTransparency = 1,
+			ZIndex = 0,
+			Parent = edgeHolder,
+		})
+		create("UIGradient", {
+			Rotation = e[3],
+			Transparency = NumberSequence.new(0, 1),
+			Parent = f,
+		})
+		edges[i] = f
+	end
+	local edgeWants = {}
+	-- name: who is asking; color; strength 0..1 (0 = off)
+	function Extra.setEdge(name, color, strength)
+		if strength and strength > 0 then
+			edgeWants[name] = { color = color, strength = strength }
+		else
+			edgeWants[name] = nil
+		end
+	end
+	RunService.RenderStepped:Connect(function()
+		local best
+		for _, want in pairs(edgeWants) do
+			if not best or want.strength > best.strength then
+				best = want
+			end
+		end
+		for _, f in ipairs(edges) do
+			if best then
+				f.BackgroundColor3 = best.color
+				f.BackgroundTransparency = 1 - math.clamp(best.strength, 0, 1)
+			else
+				f.BackgroundTransparency = 1
+			end
+		end
+	end)
+
+	-- a little world-space text tag
+	function Extra.worldTag(adornee, text, color, offsetY)
+		local board = create("BillboardGui", {
+			Adornee = adornee,
+			AlwaysOnTop = true,
+			Size = UDim2.fromOffset(200, 30),
+			StudsOffset = Vector3.new(0, offsetY or 3, 0),
+			LightInfluence = 0,
+			MaxDistance = 1000,
+			Parent = fxFolder,
+		})
+		local text_ = label({
+			Text = text,
+			TextSize = 14,
+			TextColor3 = color or T.White,
+			TextStrokeTransparency = 0.3,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.fromScale(1, 1),
+			Parent = board,
+		})
+		return board, text_
+	end
+end
+
+---------------------------------------------------------------------------
+-- v7: MOVEMENT BATCH
+---------------------------------------------------------------------------
+do
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+
+	local function groundBelow(root, distance)
+		params.FilterDescendantsInstances = { player.Character, fxFolder }
+		return workspace:Raycast(root.Position, Vector3.new(0, -distance, 0), params)
+	end
+
+	local function feetOffset(root, hum)
+		if hum.RigType == Enum.HumanoidRigType.R6 then
+			return 3
+		end
+		return root.Size.Y / 2 + hum.HipHeight
+	end
+
+	-- LONG JUMP ----------------------------------------------------------
+	local wasJumping = false
+	RunService.Heartbeat:Connect(function()
+		local root, hum = getRoot(), getHumanoid()
+		if not root or not hum then
+			return
+		end
+		local jumping = hum:GetState() == Enum.HumanoidStateType.Jumping
+		if jumping and not wasJumping and State.LongJump and not State.Fly then
+			local move = hum.MoveDirection
+			if move.Magnitude > 0.1 then
+				root.AssemblyLinearVelocity += Vector3.new(move.X, 0.15, move.Z).Unit * State.LongJumpPower
+			end
+		end
+		wasJumping = jumping
+	end)
+
+	-- GROUND POUND -------------------------------------------------------
+	local pounding = false
+	local function shockwave(pos)
+		local ring = fxPart({
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.4, 2, 2),
+			CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2),
+			Transparency = 0.2,
+			Theme = { Color = "AccentGlow" },
+		})
+		tween(ring, 0.5, { Size = Vector3.new(0.2, 34, 34), Transparency = 1 }, Enum.EasingStyle.Quad)
+		task.delay(0.55, function()
+			ring:Destroy()
+		end)
+		flashAt(pos, T.AccentGlow, 8, 0.3)
+		shake(0.3, 0.6)
+	end
+	function Extra.groundPound()
+		local root, hum = getRoot(), getHumanoid()
+		if not root or not hum or pounding or State.Fly then
+			return
+		end
+		if hum.FloorMaterial ~= Enum.Material.Air then
+			notify("Ground Pound", "Jump first, then press it in the air!", 2)
+			return
+		end
+		pounding = true
+		local startedAt = os.clock()
+		local conn
+		conn = RunService.Heartbeat:Connect(function()
+			local r, h = getRoot(), getHumanoid()
+			if not r or not h or os.clock() - startedAt > 4 then
+				pounding = false
+				conn:Disconnect()
+				return
+			end
+			if h.FloorMaterial ~= Enum.Material.Air and os.clock() - startedAt > 0.05 then
+				pounding = false
+				conn:Disconnect()
+				shockwave(r.Position - Vector3.new(0, feetOffset(r, h) - 0.2, 0))
+				return
+			end
+			local v = r.AssemblyLinearVelocity
+			r.AssemblyLinearVelocity = Vector3.new(v.X * 0.5, -170, v.Z * 0.5)
+		end)
+	end
+
+	-- ICE SKATES ---------------------------------------------------------
+	local skateVel = Vector3.zero
+	RunService.Heartbeat:Connect(function(dt)
+		local root, hum = getRoot(), getHumanoid()
+		if not State.IceSkates or not root or not hum or State.Fly or hum.FloorMaterial == Enum.Material.Air then
+			if root then
+				local v = root.AssemblyLinearVelocity
+				skateVel = Vector3.new(v.X, 0, v.Z)
+			end
+			return
+		end
+		local want = hum.MoveDirection * hum.WalkSpeed * 1.2
+		skateVel = skateVel:Lerp(want, math.min(dt * 1.4, 1))
+		local v = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(skateVel.X, v.Y, skateVel.Z)
+	end)
+
+	-- HOVERBOARD ---------------------------------------------------------
+	local board
+	RunService.Heartbeat:Connect(function(dt)
+		local root, hum = getRoot(), getHumanoid()
+		if not State.Hoverboard or not root or not hum or hum.Health <= 0 or State.Fly then
+			if board then
+				board:Destroy()
+				board = nil
+			end
+			return
+		end
+		local feet = feetOffset(root, hum)
+		if not board then
+			board = fxPart({ Name = "ChinsHoverboard", Size = Vector3.new(2.6, 0.25, 5), Theme = { Color = "Accent" } })
+		end
+		local hit = groundBelow(root, feet + State.HoverHeight + 6)
+		if hit then
+			local targetY = hit.Position.Y + feet + State.HoverHeight
+			local v = root.AssemblyLinearVelocity
+			local up = math.clamp((targetY - root.Position.Y) * 10, -40, 40)
+			root.AssemblyLinearVelocity = Vector3.new(v.X, up, v.Z)
+		end
+		local move = hum.MoveDirection
+		local tilt = CFrame.Angles(math.rad(-move:Dot(root.CFrame.LookVector) * 8), 0, math.rad(move:Dot(root.CFrame.RightVector) * 10))
+		local flat = CFrame.lookAt(Vector3.zero, Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z))
+		board.CFrame = CFrame.new(root.Position - Vector3.new(0, feet - 0.1, 0)) * flat.Rotation * tilt
+		board.Transparency = 0.1 + math.sin(os.clock() * 6) * 0.08
+	end)
+
+	-- WALK ON WATER ------------------------------------------------------
+	local waterParams = RaycastParams.new()
+	waterParams.FilterType = Enum.RaycastFilterType.Include
+	waterParams.IgnoreWater = false
+	local waterPad = create("Part", {
+		Name = "ChinsWaterPad",
+		Anchored = true,
+		CanCollide = true,
+		CanQuery = false,
+		CanTouch = false,
+		Transparency = 1,
+		Size = Vector3.new(14, 1, 14),
+	})
+	RunService.Heartbeat:Connect(function()
+		local root, hum = getRoot(), getHumanoid()
+		if not State.WaterWalk or not root or not hum then
+			waterPad.Parent = nil
+			return
+		end
+		waterParams.FilterDescendantsInstances = { workspace.Terrain }
+		local hit = workspace:Raycast(root.Position + Vector3.new(0, 2, 0), Vector3.new(0, -12, 0), waterParams)
+		if hit and hit.Material == Enum.Material.Water then
+			waterPad.CFrame = CFrame.new(root.Position.X, hit.Position.Y - 0.5, root.Position.Z)
+			waterPad.Parent = fxFolder
+		else
+			waterPad.Parent = nil
+		end
+	end)
+
+	-- REWIND (hold the key) -----------------------------------------------
+	local history = {}
+	local rewinding = false
+	local recordTimer = 0
+	local rewindTint
+	RunService.Heartbeat:Connect(function(dt)
+		local root, hum = getRoot(), getHumanoid()
+		if not State.Rewind or not root or not hum or hum.Health <= 0 then
+			if not State.Rewind then
+				table.clear(history)
+			end
+			rewinding = false
+			return
+		end
+		if rewinding then
+			for _ = 1, 2 do
+				local cf = table.remove(history)
+				if not cf then
+					break
+				end
+				player.Character:PivotTo(cf)
+			end
+			root.AssemblyLinearVelocity = Vector3.zero
+			if #history == 0 then
+				Extra.stopRewind()
+			end
+			return
+		end
+		recordTimer += dt
+		if recordTimer >= 0.05 then
+			recordTimer = 0
+			table.insert(history, root.CFrame)
+			local max = math.floor(State.RewindSeconds / 0.05)
+			while #history > max do
+				table.remove(history, 1)
+			end
+		end
+	end)
+	function Extra.startRewind()
+		if not State.Rewind or rewinding then
+			return
+		end
+		if #history < 2 then
+			notify("Rewind", "Nothing to rewind yet. Move around first!", 2)
+			return
+		end
+		rewinding = true
+		if not rewindTint then
+			rewindTint = create("ColorCorrectionEffect", {
+				Name = "ChinsRewind",
+				TintColor = Color3.fromRGB(190, 215, 255),
+				Saturation = -0.5,
+				Parent = Lighting,
+			})
+		end
+	end
+	function Extra.stopRewind()
+		rewinding = false
+		if rewindTint then
+			rewindTint:Destroy()
+			rewindTint = nil
+		end
+	end
+
+	-- CLICK TO WALK (Alt + Click) -----------------------------------------
+	function Extra.clickWalk()
+		local hum = getHumanoid()
+		if not hum then
+			return
+		end
+		local spot = mouseHit(1000)
+		hum:MoveTo(spot)
+		flashAt(spot, T.Accent, 2.5, 0.35)
+	end
+end
+
+---------------------------------------------------------------------------
+-- v7: COMBAT BATCH
+---------------------------------------------------------------------------
+do
+	Extra.kills, Extra.streak, Extra.deaths = 0, 0, 0
+	local SOUND_HIT = "rbxasset://sounds/electronicpingshort.wav"
+
+	-- kill counter HUD
+	local killHud = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 14),
+		Size = UDim2.fromOffset(0, 30),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundTransparency = 0.15,
+		Visible = false,
+		Theme = { BackgroundColor3 = "Bg" },
+		Parent = gui,
+	}, {
+		corner(8),
+		stroke("Accent", 1, 0.3),
+		create("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
+	})
+	local killText = label({
+		Text = "",
+		TextSize = 13,
+		RichText = true,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromScale(0, 1),
+		Parent = killHud,
+	})
+	local function renderKills()
+		killHud.Visible = State.KillCounter
+		killText.Text = string.format(
+			'<font color="%s">KILLS</font> %d   <font color="%s">STREAK</font> %d   <font color="%s">DEATHS</font> %d',
+			hex(T.Accent), Extra.kills, hex(T.Accent), Extra.streak, hex(T.Accent), Extra.deaths
+		)
+	end
+	Extra.renderKills = renderKills
+	onTheme(renderKills)
+
+	-- kill effects
+	local function lightningAt(pos)
+		local top = pos + Vector3.new(rand(-4, 4), 60, rand(-4, 4))
+		local last = top
+		for i = 1, 8 do
+			local nextPoint = top:Lerp(pos, i / 8) + (i < 8 and Vector3.new(rand(-3, 3), 0, rand(-3, 3)) or Vector3.zero)
+			local len = (nextPoint - last).Magnitude
+			local seg = fxPart({
+				Size = Vector3.new(0.4, 0.4, len),
+				CFrame = CFrame.lookAt(last, nextPoint) * CFrame.new(0, 0, -len / 2),
+				Color = Color3.fromRGB(200, 220, 255),
+			})
+			tween(seg, 0.5, { Transparency = 1 })
+			task.delay(0.55, function()
+				seg:Destroy()
+			end)
+			last = nextPoint
+		end
+		flashAt(pos, Color3.fromRGB(200, 220, 255), 9, 0.35)
+	end
+	local function confettiAt(pos)
+		for _ = 1, 30 do
+			local bit = fxPart({
+				Size = Vector3.new(0.35, 0.05, 0.35),
+				CFrame = CFrame.new(pos),
+				Color = Color3.fromHSV(rng:NextNumber(), 0.85, 1),
+				Material = Enum.Material.SmoothPlastic,
+			})
+			local goal = pos + Vector3.new(rand(-7, 7), rand(2, 9), rand(-7, 7))
+			tween(bit, 0.6, { CFrame = CFrame.new(goal) * CFrame.Angles(rand(0, 6), rand(0, 6), rand(0, 6)) }, Enum.EasingStyle.Quad)
+			task.delay(0.6, function()
+				tween(bit, 1.2, { CFrame = CFrame.new(goal - Vector3.new(0, 8, 0)), Transparency = 1 }, Enum.EasingStyle.Linear)
+				task.delay(1.25, function()
+					bit:Destroy()
+				end)
+			end)
+		end
+	end
+	local function ghostAt(pos)
+		local ghost = fxPart({
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.one * 2.2,
+			CFrame = CFrame.new(pos),
+			Color = T.White,
+			Transparency = 0.35,
+			Material = Enum.Material.ForceField,
+		})
+		local board = create("BillboardGui", {
+			Size = UDim2.fromOffset(120, 30),
+			StudsOffset = Vector3.new(0, 2, 0),
+			AlwaysOnTop = true,
+			LightInfluence = 0,
+			Parent = ghost,
+		})
+		local text = label({
+			Text = "R.I.P.",
+			TextSize = 18,
+			TextColor3 = T.White,
+			TextStrokeTransparency = 0.3,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.fromScale(1, 1),
+			Parent = board,
+		})
+		tween(ghost, 2.5, { CFrame = CFrame.new(pos + Vector3.new(0, 12, 0)), Transparency = 1 }, Enum.EasingStyle.Sine)
+		tween(text, 2.5, { TextTransparency = 1, TextStrokeTransparency = 1 }, Enum.EasingStyle.Sine)
+		task.delay(2.6, function()
+			ghost:Destroy()
+		end)
+	end
+	local function explosionAt(pos)
+		create("Explosion", {
+			Position = pos,
+			BlastPressure = 0,
+			BlastRadius = 6,
+			DestroyJointRadiusPercent = 0,
+			ExplosionType = Enum.ExplosionType.NoCraters,
+			Parent = fxFolder,
+		})
+	end
+	local EFFECTS = { Lightning = lightningAt, Confetti = confettiAt, Ghost = ghostAt, Explosion = explosionAt }
+	Extra.KILL_EFFECTS = { "None", "Lightning", "Confetti", "Ghost", "Explosion" }
+	function Extra.previewKillEffect()
+		local root = getRoot()
+		local fn = EFFECTS[State.KillEffect]
+		if root and fn then
+			fn(root.Position + root.CFrame.LookVector * 10)
+		elseif not fn then
+			notify("Kill Effect", "Pick an effect first.", 2)
+		end
+	end
+
+	-- hit markers
+	local marker = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(26, 26),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 30,
+		Parent = gui,
+	})
+	local markerScale = create("UIScale", { Parent = marker })
+	for _, rot in ipairs({ 45, -45 }) do
+		for _, side in ipairs({ -1, 1 }) do
+			local arm = create("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromOffset(9, 2),
+				Rotation = rot,
+				BorderSizePixel = 0,
+				BackgroundColor3 = T.White,
+				ZIndex = 30,
+				Parent = marker,
+			})
+			local r = math.rad(rot)
+			arm.Position = UDim2.new(0.5, math.cos(r) * 8 * side, 0.5, math.sin(r) * 8 * side)
+		end
+	end
+	local hitSound = create("Sound", { Name = "ChinsHit", SoundId = SOUND_HIT, Volume = 0.5, PlaybackSpeed = 1.8, Parent = gui })
+	local markerToken = 0
+	local function showHitMarker(killed)
+		local loc = UserInputService:GetMouseLocation()
+		marker.Position = UDim2.fromOffset(loc.X, loc.Y)
+		for _, arm in ipairs(marker:GetChildren()) do
+			if arm:IsA("Frame") then
+				arm.BackgroundColor3 = killed and T.Accent or T.White
+			end
+		end
+		marker.Visible = true
+		markerScale.Scale = 1.5
+		tween(markerScale, 0.15, { Scale = 1 })
+		if State.HitSound then
+			hitSound.PlaybackSpeed = killed and 1.2 or 1.8
+			hitSound:Play()
+		end
+		markerToken += 1
+		local token = markerToken
+		task.delay(0.35, function()
+			if markerToken == token then
+				marker.Visible = false
+			end
+		end)
+	end
+
+	local function nearCrosshair(char)
+		local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+		if not head then
+			return false
+		end
+		local pos, onScreen = camera:WorldToViewportPoint(head.Position)
+		if not onScreen then
+			return false
+		end
+		local mouse = UserInputService:GetMouseLocation()
+		return (Vector2.new(pos.X, pos.Y) - mouse).Magnitude < 160
+	end
+
+	local function myTool()
+		local char = player.Character
+		return char and char:FindFirstChildOfClass("Tool")
+	end
+
+	Extra.onAnyCharacter(function(plr, char, hum)
+		if plr == player then
+			hum.Died:Connect(function()
+				Extra.deaths += 1
+				Extra.streak = 0
+				renderKills()
+			end)
+			return
+		end
+		local last = hum.Health
+		hum.HealthChanged:Connect(function(health)
+			local delta = health - last
+			last = health
+			if delta < -0.5 and State.HitMarkers and myTool() and nearCrosshair(char) then
+				showHitMarker(health <= 0)
+			end
+		end)
+		hum.Died:Connect(function()
+			local killer = Extra.creatorOf(hum)
+			local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+			if killer == player then
+				Extra.kills += 1
+				Extra.streak += 1
+				renderKills()
+				if Extra.streak == 3 or Extra.streak == 5 or Extra.streak == 10 then
+					notify("Streak", Extra.streak .. " kills in a row!", 3, true)
+				end
+			end
+			local fn = EFFECTS[State.KillEffect]
+			if fn and root and (killer == player or State.KillEffectEveryone) then
+				fn(root.Position)
+			end
+		end)
+	end)
+
+	-- danger sense + low health warning
+	local dangerTimer = 0
+	local lowWarned = false
+	local dangerLabel = label({
+		Text = "",
+		TextSize = 14,
+		RichText = true,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 52),
+		Size = UDim2.fromOffset(420, 22),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextStrokeTransparency = 0.4,
+		Theme = { TextColor3 = "AccentGlow" },
+		Visible = false,
+		Parent = gui,
+	})
+	RunService.Heartbeat:Connect(function(dt)
+		local root, hum = getRoot(), getHumanoid()
+		local clock = os.clock()
+
+		-- low health
+		if State.LowHealthWarning and hum and hum.MaxHealth > 0 and hum.Health > 0 and hum.Health / hum.MaxHealth < 0.3 then
+			Extra.setEdge("LowHealth", Color3.fromRGB(255, 20, 30), 0.35 + math.sin(clock * 7) * 0.2)
+			if not lowWarned then
+				lowWarned = true
+				notify("Low Health", "You're low on health. Get out of there!", 3, true)
+			end
+		else
+			Extra.setEdge("LowHealth", nil, 0)
+			if hum and hum.MaxHealth > 0 and hum.Health / hum.MaxHealth > 0.5 then
+				lowWarned = false
+			end
+		end
+
+		-- danger sense
+		dangerTimer += dt
+		if dangerTimer < 0.2 then
+			return
+		end
+		dangerTimer = 0
+		if not State.DangerSense or not root then
+			dangerLabel.Visible = false
+			Extra.setEdge("Danger", nil, 0)
+			return
+		end
+		local closestName, closestDist
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player and not (player.Team ~= nil and plr.Team == player.Team) then
+				local char = plr.Character
+				local head = char and char:FindFirstChild("Head")
+				local theirHum = char and char:FindFirstChildOfClass("Humanoid")
+				if head and theirHum and theirHum.Health > 0 then
+					local toMe = root.Position - head.Position
+					local dist = toMe.Magnitude
+					if dist < State.DangerRange and dist > 0.1 and head.CFrame.LookVector:Dot(toMe.Unit) > 0.95 then
+						if not closestDist or dist < closestDist then
+							closestName, closestDist = plr.DisplayName, dist
+						end
+					end
+				end
+			end
+		end
+		if closestName then
+			dangerLabel.Text = string.format("⚠  <b>%s</b> is facing you  (%d studs)", closestName, math.floor(closestDist))
+			dangerLabel.Visible = true
+			Extra.setEdge("Danger", T.Accent, 0.3)
+		else
+			dangerLabel.Visible = false
+			Extra.setEdge("Danger", nil, 0)
+		end
+	end)
+
+	-- auto equip last tool after you respawn
+	local lastTool
+	local function watchMe(char)
+		char.ChildAdded:Connect(function(obj)
+			if obj:IsA("Tool") then
+				lastTool = obj.Name
+			end
+		end)
+		if State.AutoEquip and lastTool then
+			task.delay(1, function()
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				local backpack = player:FindFirstChildOfClass("Backpack")
+				local tool = backpack and backpack:FindFirstChild(lastTool)
+				if hum and tool and tool:IsA("Tool") and char.Parent then
+					hum:EquipTool(tool)
+				end
+			end)
+		end
+	end
+	player.CharacterAdded:Connect(watchMe)
+	if player.Character then
+		watchMe(player.Character)
+	end
+end
+
+---------------------------------------------------------------------------
+-- v7: VISUALS BATCH
+---------------------------------------------------------------------------
+do
+	-- screen filters
+	local FILTERS = {
+		["None"] = nil,
+		["Black & White"] = { Saturation = -1, Contrast = 0.1 },
+		["Noir"] = { Saturation = -1, Contrast = 0.4, Brightness = -0.05 },
+		["Sepia"] = { Saturation = -0.6, TintColor = Color3.fromRGB(255, 228, 190) },
+		["Vibrant"] = { Saturation = 0.6, Contrast = 0.15 },
+		["Cold"] = { TintColor = Color3.fromRGB(200, 225, 255), Saturation = -0.1 },
+		["Warm"] = { TintColor = Color3.fromRGB(255, 222, 190), Saturation = 0.1 },
+		["Dreamy"] = { Brightness = 0.05, Contrast = -0.1, Saturation = 0.25, TintColor = Color3.fromRGB(255, 235, 250) },
+		["Toxic"] = { TintColor = Color3.fromRGB(190, 255, 170), Saturation = 0.3, Contrast = 0.1 },
+		["Blood"] = { TintColor = Color3.fromRGB(255, 170, 170), Saturation = -0.2, Contrast = 0.2 },
+	}
+	Extra.FILTER_NAMES = { "None", "Black & White", "Noir", "Sepia", "Vibrant", "Cold", "Warm", "Dreamy", "Toxic", "Blood" }
+	local filter
+	function Extra.setFilter(name)
+		if filter then
+			filter:Destroy()
+			filter = nil
+		end
+		local props = FILTERS[name]
+		if props then
+			filter = create("ColorCorrectionEffect", { Name = "ChinsFilter", Parent = Lighting })
+			for k, v in pairs(props) do
+				filter[k] = v
+			end
+		end
+	end
+
+	-- over the shoulder camera
+	RunService.RenderStepped:Connect(function()
+		local hum = getHumanoid()
+		if hum then
+			if State.Shoulder then
+				hum.CameraOffset = Vector3.new(State.ShoulderSide, 0.6, 0)
+				Extra.shoulderWasOn = true
+			elseif Extra.shoulderWasOn then
+				Extra.shoulderWasOn = false
+				hum.CameraOffset = Vector3.zero
+			end
+		end
+	end)
+
+	-- vignette
+	RunService.RenderStepped:Connect(function()
+		Extra.setEdge("Vignette", T.Black, State.Vignette and State.VignetteStrength / 100 or 0)
+	end)
+
+	-- trails on other players
+	local trails = {}
+	local function addTrail(plr, char)
+		if trails[plr] then
+			trails[plr]:Destroy()
+			trails[plr] = nil
+		end
+		local root = char:WaitForChild("HumanoidRootPart", 5)
+		if not root or not State.PlayerTrails or plr.Parent ~= Players then
+			return
+		end
+		local folder = create("Folder", { Name = "ChinsTrail", Parent = root })
+		local a0 = create("Attachment", { Position = Vector3.new(0, 0.9, 0), Parent = folder })
+		local a1 = create("Attachment", { Position = Vector3.new(0, -0.9, 0), Parent = folder })
+		local color = (plr.Team and plr.TeamColor.Color) or T.Accent
+		create("Trail", {
+			Attachment0 = a0,
+			Attachment1 = a1,
+			Lifetime = 0.6,
+			LightEmission = 0.6,
+			Color = ColorSequence.new(color),
+			Transparency = NumberSequence.new(0.3, 1),
+			Parent = folder,
+		})
+		trails[plr] = folder
+	end
+	function Extra.setPlayerTrails(on)
+		for plr, folder in pairs(trails) do
+			folder:Destroy()
+			trails[plr] = nil
+		end
+		if on then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= player and plr.Character then
+					task.spawn(addTrail, plr, plr.Character)
+				end
+			end
+		end
+	end
+	Extra.onAnyCharacter(function(plr, char)
+		if plr ~= player and State.PlayerTrails then
+			addTrail(plr, char)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(plr)
+		if trails[plr] then
+			trails[plr]:Destroy()
+			trails[plr] = nil
+		end
+	end)
+
+	-- footprints
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local lastStep, stepSide = nil, 1
+	local prints = {}
+	RunService.Heartbeat:Connect(function()
+		local root, hum = getRoot(), getHumanoid()
+		if not State.Footprints or not root or not hum or hum.FloorMaterial == Enum.Material.Air then
+			return
+		end
+		if lastStep and (root.Position - lastStep).Magnitude < 2.4 then
+			return
+		end
+		lastStep = root.Position
+		params.FilterDescendantsInstances = { player.Character, fxFolder }
+		local side = root.CFrame.RightVector * 0.5 * stepSide
+		stepSide = -stepSide
+		local hit = workspace:Raycast(root.Position + side, Vector3.new(0, -8, 0), params)
+		if not hit then
+			return
+		end
+		local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		if look.Magnitude < 0.01 then
+			return
+		end
+		local foot = fxPart({
+			Size = Vector3.new(0.7, 0.05, 1.2),
+			CFrame = CFrame.lookAt(hit.Position + Vector3.new(0, 0.03, 0), hit.Position + Vector3.new(0, 0.03, 0) + look),
+			Material = Enum.Material.SmoothPlastic,
+			Transparency = 0.35,
+			Theme = { Color = "AccentDark" },
+		})
+		table.insert(prints, foot)
+		if #prints > 70 then
+			table.remove(prints, 1):Destroy()
+		end
+		task.delay(3, function()
+			if foot.Parent then
+				tween(foot, 2, { Transparency = 1 }, Enum.EasingStyle.Linear)
+			end
+		end)
+		task.delay(5.1, function()
+			local i = table.find(prints, foot)
+			if i then
+				table.remove(prints, i)
+			end
+			foot:Destroy()
+		end)
+	end)
+
+	-- tool ESP (tools lying on the ground)
+	local toolMarks = {}
+	local function isLoose(tool)
+		local parent = tool.Parent
+		return parent ~= nil and tool:IsDescendantOf(workspace) and not (parent:IsA("Model") and parent:FindFirstChildOfClass("Humanoid"))
+	end
+	local function markTool(tool)
+		if toolMarks[tool] or not isLoose(tool) then
+			return
+		end
+		local handle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart")
+		if not handle then
+			return
+		end
+		local count = 0
+		for _ in pairs(toolMarks) do
+			count += 1
+		end
+		if count >= 80 then
+			return
+		end
+		local box = create("SelectionBox", {
+			Adornee = handle,
+			LineThickness = 0.06,
+			SurfaceTransparency = 0.8,
+			Theme = { Color3 = "Accent", SurfaceColor3 = "Accent" },
+			Parent = fxFolder,
+		})
+		local tag = Extra.worldTag(handle, "🔧 " .. tool.Name, T.White, 2)
+		toolMarks[tool] = { box, tag }
+	end
+	local function unmarkTool(tool)
+		local m = toolMarks[tool]
+		if m then
+			m[1]:Destroy()
+			m[2]:Destroy()
+			toolMarks[tool] = nil
+		end
+	end
+	local scanTimer = 0
+	RunService.Heartbeat:Connect(function(dt)
+		scanTimer += dt
+		if scanTimer < 1.5 then
+			return
+		end
+		scanTimer = 0
+		if not State.ToolESP then
+			for tool in pairs(toolMarks) do
+				unmarkTool(tool)
+			end
+			return
+		end
+		for tool in pairs(toolMarks) do
+			if not isLoose(tool) then
+				unmarkTool(tool)
+			end
+		end
+		for _, obj in ipairs(workspace:GetChildren()) do
+			if obj:IsA("Tool") then
+				markTool(obj)
+			elseif obj:IsA("Folder") or (obj:IsA("Model") and not obj:FindFirstChildOfClass("Humanoid")) then
+				for _, inner in ipairs(obj:GetChildren()) do
+					if inner:IsA("Tool") then
+						markTool(inner)
+					end
+				end
+			end
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v7: FUN BATCH
+---------------------------------------------------------------------------
+do
+	-- BALLOON: hold a balloon and float down slowly
+	local balloon
+	RunService.Heartbeat:Connect(function()
+		local char, root = player.Character, getRoot()
+		local hand = char and (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm"))
+		if not State.Balloon or not root or not hand then
+			if balloon then
+				flashAt(balloon.ball.Position, T.AccentGlow, 4, 0.2)
+				balloon.ball:Destroy()
+				balloon.rope:Destroy()
+				balloon.force:Destroy()
+				balloon.attach:Destroy()
+				balloon = nil
+			end
+			return
+		end
+		if not balloon or balloon.root ~= root then
+			if balloon then
+				balloon.ball:Destroy()
+				balloon.rope:Destroy()
+				balloon.force:Destroy()
+				balloon.attach:Destroy()
+			end
+			local attach = create("Attachment", { Name = "ChinsBalloon", Parent = root })
+			balloon = {
+				root = root,
+				attach = attach,
+				force = create("VectorForce", {
+					Attachment0 = attach,
+					RelativeTo = Enum.ActuatorRelativeTo.World,
+					ApplyAtCenterOfMass = true,
+					Force = Vector3.zero,
+					Parent = root,
+				}),
+				ball = fxPart({ Shape = Enum.PartType.Ball, Size = Vector3.new(2.6, 2.6, 2.6), Material = Enum.Material.SmoothPlastic, Theme = { Color = "Accent" } }),
+				rope = fxPart({ Size = Vector3.new(0.05, 0.05, 1), Color = T.White, Material = Enum.Material.SmoothPlastic }),
+			}
+		end
+		local mass = root.AssemblyMass
+		local v = root.AssemblyLinearVelocity
+		-- lift 80% of your weight, and a bit more when you're falling fast
+		local lift = mass * workspace.Gravity * 0.8 + (v.Y < -12 and mass * -v.Y * 4 or 0)
+		balloon.force.Force = Vector3.new(0, lift, 0)
+		local clock = os.clock()
+		local top = hand.Position + Vector3.new(math.sin(clock * 1.3) * 0.5, 6, math.cos(clock * 1.1) * 0.5)
+		balloon.ball.CFrame = CFrame.new(top)
+		local from = hand.Position
+		local len = (top - from).Magnitude
+		balloon.rope.Size = Vector3.new(0.05, 0.05, len)
+		balloon.rope.CFrame = CFrame.lookAt(from, top) * CFrame.new(0, 0, -len / 2)
+	end)
+
+	-- DANCE FLOOR: flashing tiles under you (only you see it)
+	local floorTiles = {}
+	function Extra.danceFloor()
+		Extra.clearDanceFloor()
+		local root, hum = getRoot(), getHumanoid()
+		if not root or not hum then
+			return
+		end
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { player.Character, fxFolder }
+		local hit = workspace:Raycast(root.Position, Vector3.new(0, -12, 0), params)
+		if not hit then
+			notify("Dance Floor", "Stand on the ground first!", 2)
+			return
+		end
+		local y = hit.Position.Y + 0.06
+		local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		local base = CFrame.lookAt(Vector3.new(root.Position.X, y, root.Position.Z), Vector3.new(root.Position.X, y, root.Position.Z) + (look.Magnitude > 0.01 and look or Vector3.zAxis))
+		for x = -4, 3 do
+			for z = -4, 3 do
+				local tile = fxPart({
+					Name = "ChinsDanceTile",
+					Size = Vector3.new(3.9, 0.1, 3.9),
+					CFrame = base * CFrame.new(x * 4 + 2, 0, z * 4 + 2),
+					Transparency = 0.15,
+				})
+				table.insert(floorTiles, { part = tile, phase = rng:NextNumber() })
+			end
+		end
+		notify("Dance Floor", "Party time! Try an emote from the Emotes section.", 3)
+	end
+	function Extra.clearDanceFloor()
+		for _, t in ipairs(floorTiles) do
+			t.part:Destroy()
+		end
+		table.clear(floorTiles)
+	end
+	local tileTimer = 0
+	RunService.Heartbeat:Connect(function(dt)
+		if #floorTiles == 0 then
+			return
+		end
+		tileTimer += dt
+		if tileTimer < 0.25 then
+			return
+		end
+		tileTimer = 0
+		for _, t in ipairs(floorTiles) do
+			t.part.Color = Color3.fromHSV((t.phase + os.clock() * 0.3 + rng:NextNumber() * 0.25) % 1, 0.9, 1)
+		end
+	end)
+
+	-- CLONE ARMY
+	function Extra.cloneArmy()
+		local root = getRoot()
+		if not root then
+			return
+		end
+		for i = 1, 6 do
+			local a = i / 6 * math.pi * 2
+			local spot = root.Position + Vector3.new(math.cos(a) * 7, 0, math.sin(a) * 7)
+			Extra.spawnStatue(false, CFrame.lookAt(spot, Vector3.new(root.Position.X, spot.Y, root.Position.Z)), true)
+		end
+		notify("Clone Army", "Six of you! Hit Clear to remove them.", 3)
+	end
+
+	-- MOOD EMOJI + CUSTOM TITLE over your head (only you see it)
+	Extra.MOODS = { "None", "😎", "🔥", "💀", "❤️", "😂", "👑", "⭐", "🤡", "👻", "😈", "🐱" }
+	local titleBoard, titleText
+	RunService.RenderStepped:Connect(function()
+		local char = player.Character
+		local head = char and char:FindFirstChild("Head")
+		local mood = State.Mood ~= "None" and State.Mood or ""
+		local title = State.CustomTitle
+		local wanted = head and (mood ~= "" or title ~= "")
+		if not wanted then
+			if titleBoard then
+				titleBoard:Destroy()
+				titleBoard = nil
+			end
+			return
+		end
+		if not titleBoard or titleBoard.Adornee ~= head then
+			if titleBoard then
+				titleBoard:Destroy()
+			end
+			titleBoard, titleText = Extra.worldTag(head, "", T.Accent, 2.6)
+			titleBoard.Size = UDim2.fromOffset(300, 40)
+			titleText.TextSize = 22
+			titleText.RichText = true
+		end
+		local text = mood
+		if title ~= "" then
+			local safe = string.gsub(string.gsub(string.gsub(title, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+			text = (mood ~= "" and (mood .. "  ") or "") .. '<font color="' .. hex(T.Accent) .. '">' .. safe .. "</font>"
+		end
+		titleText.Text = text
+	end)
+
+	-- MUSIC PLAYER (any Roblox sound ID that your game is allowed to play)
+	local music = create("Sound", { Name = "ChinsMusic", Volume = 0.5, Looped = true, Parent = gui })
+	function Extra.playMusic(text)
+		local id = string.match(tostring(text or ""), "%d+")
+		if not id then
+			notify("Music", "Paste a sound ID (the number from the sound's page).", 3)
+			return
+		end
+		music:Stop()
+		music.SoundId = "rbxassetid://" .. id
+		music.Volume = State.MusicVolume / 100
+		music.Looped = State.MusicLoop
+		music:Play()
+		notify("Music", "Playing sound " .. id .. ". If it's silent, that sound isn't allowed in this game.", 4)
+	end
+	function Extra.stopMusic()
+		music:Stop()
+	end
+	function Extra.setMusicVolume(v)
+		music.Volume = v / 100
+	end
+	function Extra.setMusicLoop(on)
+		music.Looped = on
+	end
+	function Extra.setMusicSpeed(v)
+		music.PlaybackSpeed = v
+	end
+
+	-- ORBIT CAMERA (slow cinematic spin around you)
+	local orbitAngle = 0
+	RunService:BindToRenderStep("ChinsOrbitCam", Enum.RenderPriority.Camera.Value + 3, function(dt)
+		local root = getRoot()
+		if not State.OrbitCam or not root or State.Freecam or State.Spectate then
+			return
+		end
+		orbitAngle += dt * State.OrbitCamSpeed * 0.3
+		local d = State.OrbitCamDistance
+		local pos = root.Position + Vector3.new(math.cos(orbitAngle) * d, d * 0.35, math.sin(orbitAngle) * d)
+		camera.CFrame = CFrame.lookAt(pos, root.Position + Vector3.new(0, 1.5, 0))
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v7: PLAYERS BATCH
+---------------------------------------------------------------------------
+do
+	Extra.SWARM_PATTERNS = { "Circle", "Figure 8", "Spiral", "Tornado", "Zigzag", "Wobble" }
+	function Extra.swarmOffset(angle, t)
+		local r, h = State.SwarmRadius, State.SwarmHeight
+		local bob = math.sin(t * 2.5) * 1.2
+		local pattern = State.SwarmPattern
+		if pattern == "Figure 8" then
+			return Vector3.new(math.sin(angle) * r, h + bob, math.sin(angle * 2) * r / 2)
+		elseif pattern == "Spiral" then
+			local rr = r * (0.35 + 0.65 * (math.sin(t * 0.8) + 1) / 2)
+			return Vector3.new(math.cos(angle) * rr, h + math.sin(t * 0.8) * 3, math.sin(angle) * rr)
+		elseif pattern == "Tornado" then
+			local up = (t * 2) % 12
+			local rr = r * (0.3 + up / 14)
+			return Vector3.new(math.cos(angle * 1.5) * rr, h - 2 + up, math.sin(angle * 1.5) * rr)
+		elseif pattern == "Zigzag" then
+			local tri = math.abs((angle / math.pi) % 2 - 1) * 6 - 3
+			return Vector3.new(math.cos(angle) * r, h + tri, math.sin(angle) * r)
+		elseif pattern == "Wobble" then
+			local rr = r + math.sin(angle * 5) * r * 0.25
+			return Vector3.new(math.cos(angle) * rr, h + math.sin(angle * 3) * 2, math.sin(angle) * rr)
+		end
+		return Vector3.new(math.cos(angle) * r, h + bob, math.sin(angle) * r)
+	end
+
+	local function targetRoot()
+		local target = selectedTarget
+		local char = target and target.Parent == Players and target.Character
+		return char and char:FindFirstChild("HumanoidRootPart"), target
+	end
+
+	function Extra.teleportRandom()
+		local list = {}
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local r = plr ~= player and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+			if r then
+				table.insert(list, { plr, r })
+			end
+		end
+		if #list == 0 or not player.Character then
+			notify("Teleport", "There's nobody to teleport to.", 2)
+			return
+		end
+		local pick = list[rng:NextInteger(1, #list)]
+		player.Character:PivotTo(pick[2].CFrame * CFrame.new(0, 0, 4))
+		notify("Teleport", "Teleported to " .. pick[1].DisplayName .. "!", 2)
+	end
+
+	-- line to target
+	local line, lineTag, lineText
+	RunService.RenderStepped:Connect(function()
+		local root = getRoot()
+		local theirRoot = targetRoot()
+		if not State.TargetLine or not root or not theirRoot then
+			if line then
+				line:Destroy()
+				lineTag:Destroy()
+				line = nil
+			end
+			return
+		end
+		if not line then
+			line = fxPart({ Name = "ChinsTargetLine", Size = Vector3.new(0.12, 0.12, 1), Transparency = 0.25, Theme = { Color = "AccentGlow" } })
+			lineTag, lineText = Extra.worldTag(line, "", T.White, 0)
+		end
+		local a, b = root.Position, theirRoot.Position
+		local len = (b - a).Magnitude
+		if len > 0.1 then
+			line.Size = Vector3.new(0.12, 0.12, len)
+			line.CFrame = CFrame.lookAt(a, b) * CFrame.new(0, 0, -len / 2)
+		end
+		lineText.Text = math.floor(len) .. " studs"
+	end)
+
+	-- look at target
+	local wasLooking = false
+	RunService.Heartbeat:Connect(function()
+		local root, hum = getRoot(), getHumanoid()
+		local theirRoot = targetRoot()
+		if State.LookAtTarget and root and hum and theirRoot and not State.Swarm then
+			wasLooking = true
+			hum.AutoRotate = false
+			local flat = Vector3.new(theirRoot.Position.X, root.Position.Y, theirRoot.Position.Z)
+			if (flat - root.Position).Magnitude > 0.5 then
+				root.CFrame = CFrame.lookAt(root.Position, flat)
+			end
+		elseif wasLooking then
+			wasLooking = false
+			if hum then
+				hum.AutoRotate = true
+			end
+		end
+	end)
+
+	-- path tracker: dots where your target has been
+	local dots = {}
+	local trackFor
+	local trackTimer = 0
+	local function clearDots()
+		for _, d in ipairs(dots) do
+			d:Destroy()
+		end
+		table.clear(dots)
+	end
+	RunService.Heartbeat:Connect(function(dt)
+		local theirRoot, target = targetRoot()
+		if not State.PathTracker or not theirRoot then
+			if #dots > 0 and (not State.PathTracker or target ~= trackFor) then
+				clearDots()
+			end
+			return
+		end
+		if target ~= trackFor then
+			clearDots()
+			trackFor = target
+		end
+		trackTimer += dt
+		if trackTimer < 0.3 then
+			return
+		end
+		trackTimer = 0
+		local last = dots[#dots]
+		if last and (last.Position - theirRoot.Position).Magnitude < 1.5 then
+			return
+		end
+		table.insert(dots, fxPart({
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.one * 0.6,
+			CFrame = CFrame.new(theirRoot.Position - Vector3.new(0, 2, 0)),
+			Transparency = 0.2,
+			Theme = { Color = "Accent" },
+		}))
+		while #dots > 60 do
+			table.remove(dots, 1):Destroy()
+		end
+		for i, d in ipairs(dots) do
+			d.Transparency = 0.2 + 0.7 * (1 - i / #dots)
+		end
+	end)
+
+	-- hide just your target (only for you)
+	local hiddenChar
+	local function setCharHidden(char, hidden)
+		for _, obj in ipairs(char:GetDescendants()) do
+			if obj:IsA("BasePart") or obj:IsA("Decal") then
+				obj.LocalTransparencyModifier = hidden and 1 or 0
+			end
+		end
+	end
+	RunService.RenderStepped:Connect(function()
+		local target = selectedTarget
+		local char = State.HideTarget and target and target.Parent == Players and target.Character or nil
+		if hiddenChar and hiddenChar ~= char then
+			if hiddenChar.Parent then
+				setCharHidden(hiddenChar, false)
+			end
+			hiddenChar = nil
+		end
+		if char then
+			hiddenChar = char
+			setCharHidden(char, true)
+		end
+	end)
+
+	-- friends in this server
+	function Extra.findFriends()
+		local names = {}
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player then
+				local ok, isFriend = pcall(player.IsFriendsWithAsync, player, plr.UserId)
+				if ok and isFriend then
+					table.insert(names, plr.DisplayName)
+				end
+			end
+		end
+		if #names == 0 then
+			notify("Friends", "None of your friends are in this server.", 3)
+		else
+			notify("Friends", #names .. " here: " .. table.concat(names, ", "), 6)
+		end
+	end
+
+	-- big avatar picture card
+	local card
+	function Extra.showAvatarCard(target)
+		if card then
+			card:Destroy()
+			card = nil
+		end
+		if not target then
+			return
+		end
+		card = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(300, 360),
+			ZIndex = 45,
+			Theme = { BackgroundColor3 = "Bg" },
+			Parent = gui,
+		}, { corner(12), stroke("Accent", 1.5, 0) })
+		create("ImageLabel", {
+			Position = UDim2.fromOffset(20, 20),
+			Size = UDim2.fromOffset(260, 260),
+			BackgroundTransparency = 1,
+			Image = "rbxthumb://type=Avatar&id=" .. target.UserId .. "&w=420&h=420",
+			ZIndex = 46,
+			Parent = card,
+		})
+		label({
+			Text = target.DisplayName,
+			TextSize = 18,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(0, 284),
+			Size = UDim2.new(1, 0, 0, 24),
+			ZIndex = 46,
+			Parent = card,
+		})
+		label({
+			Text = "@" .. target.Name,
+			Font = T.FontMed,
+			TextSize = 12,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Theme = { TextColor3 = "SubText" },
+			Position = UDim2.fromOffset(0, 306),
+			Size = UDim2.new(1, 0, 0, 18),
+			ZIndex = 46,
+			Parent = card,
+		})
+		local close = Extra.makeButton(card, "Close", function()
+			if card then
+				card:Destroy()
+				card = nil
+			end
+		end, "ghost", UDim2.fromOffset(120, 26))
+		close.Button.AnchorPoint = Vector2.new(0.5, 1)
+		close.Button.Position = UDim2.new(0.5, 0, 1, -8)
+		close.Button.ZIndex = 46
+	end
+end
+
+---------------------------------------------------------------------------
+-- v7: WORLD BATCH
+---------------------------------------------------------------------------
+do
+	local builds = create("Folder", { Name = "ChinsBuilds", Parent = workspace })
+	local blocks = {}
+	local trampolines = {}
+	local padSize = setmetatable({}, { __mode = "k" })
+	Extra.BUILD_MATERIALS = { "Plastic", "Neon", "Wood", "Brick", "Glass", "Ice", "Marble", "Metal", "DiamondPlate", "ForceField", "Grass", "Sand" }
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+
+	function Extra.buildAt()
+		local loc = UserInputService:GetMouseLocation()
+		local ray = camera:ViewportPointToRay(loc.X, loc.Y)
+		params.FilterDescendantsInstances = { player.Character, fxFolder }
+		local hit = workspace:Raycast(ray.Origin, ray.Direction * 600, params)
+		if not hit then
+			return
+		end
+		if #blocks >= 500 then
+			notify("Build", "That's 500 blocks! Clear some first.", 2)
+			return
+		end
+		local size = State.BuildSize
+		local spot = hit.Position + hit.Normal * (size / 2)
+		local function snap(v)
+			return math.floor(v / size + 0.5) * size
+		end
+		spot = Vector3.new(snap(spot.X), snap(spot.Y - size / 2) + size / 2, snap(spot.Z))
+		local block = create("Part", {
+			Name = "ChinsBlock",
+			Anchored = true,
+			Size = Vector3.one * size,
+			CFrame = CFrame.new(spot),
+			Color = State.BuildColor,
+			Material = Enum.Material[State.BuildMaterial] or Enum.Material.Plastic,
+			TopSurface = Enum.SurfaceType.Smooth,
+			BottomSurface = Enum.SurfaceType.Smooth,
+			Parent = builds,
+		})
+		table.insert(blocks, block)
+		flashAt(spot, State.BuildColor, size * 1.2, 0.15)
+	end
+	function Extra.undoBlock()
+		local b = table.remove(blocks)
+		if b then
+			b:Destroy()
+		end
+	end
+	function Extra.clearBuilds()
+		for _, b in ipairs(blocks) do
+			b:Destroy()
+		end
+		table.clear(blocks)
+		for _, t in ipairs(trampolines) do
+			t:Destroy()
+		end
+		table.clear(trampolines)
+	end
+
+	function Extra.spawnTrampoline()
+		local root = getRoot()
+		if not root then
+			return
+		end
+		params.FilterDescendantsInstances = { player.Character, fxFolder }
+		local front = root.Position + Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit * 7
+		local hit = workspace:Raycast(front + Vector3.new(0, 4, 0), Vector3.new(0, -20, 0), params)
+		local y = hit and hit.Position.Y or (root.Position.Y - 3)
+		if #trampolines >= 8 then
+			table.remove(trampolines, 1):Destroy()
+		end
+		local pad = create("Part", {
+			Name = "ChinsTrampoline",
+			Anchored = true,
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.6, 7, 7),
+			CFrame = CFrame.new(front.X, y + 0.3, front.Z) * CFrame.Angles(0, 0, math.pi / 2),
+			Material = Enum.Material.Neon,
+			Theme = { Color = "Accent" },
+			Parent = builds,
+		})
+		table.insert(trampolines, pad)
+		padSize[pad] = pad.Size
+		notify("Trampoline", "Jump on it! (only you see it)", 2)
+	end
+	RunService.Heartbeat:Connect(function()
+		local root, hum = getRoot(), getHumanoid()
+		if #trampolines == 0 or not root or not hum then
+			return
+		end
+		for _, pad in ipairs(trampolines) do
+			local offset = root.Position - pad.Position
+			local flat = Vector3.new(offset.X, 0, offset.Z).Magnitude
+			if flat < 3.5 and offset.Y > 0 and offset.Y < 4.5 and root.AssemblyLinearVelocity.Y <= 1 then
+				local v = root.AssemblyLinearVelocity
+				root.AssemblyLinearVelocity = Vector3.new(v.X, State.TrampolinePower, v.Z)
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+				local s = padSize[pad] or pad.Size
+				pad.Size = Vector3.new(s.X, s.Y * 1.1, s.Z * 1.1)
+				tween(pad, 0.3, { Size = s }, Enum.EasingStyle.Back)
+			end
+		end
+	end)
+
+	-- wind
+	local originalWind = workspace.GlobalWind
+	function Extra.applyWind()
+		if State.WindStrength <= 0 then
+			workspace.GlobalWind = originalWind
+			return
+		end
+		local a = math.rad(State.WindDirection)
+		workspace.GlobalWind = Vector3.new(math.cos(a), 0, math.sin(a)) * State.WindStrength
+	end
+
+	-- clouds
+	local cloudsObj, madeClouds, originalClouds
+	function Extra.applyClouds()
+		if cloudsObj then
+			cloudsObj.Cover = State.CloudCover
+			cloudsObj.Density = State.CloudDensity
+			cloudsObj.Color = State.CloudColor
+		end
+	end
+	function Extra.setClouds(on)
+		local terrain = workspace.Terrain
+		if on then
+			cloudsObj = terrain:FindFirstChildOfClass("Clouds")
+			if cloudsObj then
+				originalClouds = { cloudsObj.Cover, cloudsObj.Density, cloudsObj.Color, cloudsObj.Enabled }
+				cloudsObj.Enabled = true
+				madeClouds = false
+			else
+				cloudsObj = create("Clouds", { Name = "ChinsClouds", Parent = terrain })
+				madeClouds = true
+			end
+			Extra.applyClouds()
+		elseif cloudsObj then
+			if madeClouds then
+				cloudsObj:Destroy()
+			elseif originalClouds and cloudsObj.Parent then
+				cloudsObj.Cover, cloudsObj.Density, cloudsObj.Color, cloudsObj.Enabled = table.unpack(originalClouds)
+			end
+			cloudsObj, originalClouds = nil, nil
+		end
+	end
+
+	-- water
+	local terrain = workspace.Terrain
+	local originalWater = {
+		color = terrain.WaterColor,
+		transparency = terrain.WaterTransparency,
+		waves = terrain.WaterWaveSize,
+		reflect = terrain.WaterReflectance,
+	}
+	Extra.originalWaterColor = originalWater.color
+	function Extra.applyWater()
+		terrain.WaterColor = State.WaterColor or originalWater.color
+		terrain.WaterTransparency = State.WaterTransparency
+		terrain.WaterWaveSize = State.WaterWaves
+	end
+	function Extra.resetWater()
+		terrain.WaterColor = originalWater.color
+		terrain.WaterTransparency = originalWater.transparency
+		terrain.WaterWaveSize = originalWater.waves
+		terrain.WaterReflectance = originalWater.reflect
+	end
+	Extra.originalWater = originalWater
+end
+
+---------------------------------------------------------------------------
+-- v7: SETTINGS BATCH
+---------------------------------------------------------------------------
+do
+	-- corner roundness
+	local originalCorners = setmetatable({}, { __mode = "k" })
+	function Extra.setRoundness(factor)
+		for _, obj in ipairs(Holder:GetDescendants()) do
+			if obj:IsA("UICorner") then
+				local orig = originalCorners[obj]
+				if not orig then
+					orig = obj.CornerRadius
+					originalCorners[obj] = orig
+				end
+				if orig.Scale == 0 then
+					obj.CornerRadius = UDim.new(0, math.floor(orig.Offset * factor + 0.5))
+				end
+			end
+		end
+	end
+
+	-- pulsing glow around the menu
+	local glowStroke, glowOriginal
+	RunService.RenderStepped:Connect(function()
+		if not glowStroke then
+			glowStroke = Extra.Main and Extra.Main:FindFirstChildOfClass("UIStroke")
+			if not glowStroke then
+				return
+			end
+			glowOriginal = { glowStroke.Thickness, glowStroke.Transparency }
+		end
+		if Settings.BorderGlow then
+			local s = (math.sin(os.clock() * 3) + 1) / 2
+			glowStroke.Thickness = 1.5 + s * 2
+			glowStroke.Transparency = 0.5 * (1 - s)
+			Extra.glowWasOn = true
+		elseif Extra.glowWasOn then
+			Extra.glowWasOn = false
+			glowStroke.Thickness, glowStroke.Transparency = glowOriginal[1], glowOriginal[2]
+		end
+	end)
+
+	-- session stats
+	local joinedAt = os.clock()
+	local distance, jumps = 0, 0
+	local lastPos
+	local wasJump = false
+	RunService.Heartbeat:Connect(function()
+		local root, hum = getRoot(), getHumanoid()
+		if not root or not hum then
+			lastPos = nil
+			return
+		end
+		if lastPos then
+			local step = (root.Position - lastPos).Magnitude
+			if step < 30 then -- ignore teleports
+				distance += step
+			end
+		end
+		lastPos = root.Position
+		local jumping = hum:GetState() == Enum.HumanoidStateType.Jumping
+		if jumping and not wasJump then
+			jumps += 1
+		end
+		wasJump = jumping
+	end)
+	function Extra.sessionText()
+		local secs = math.floor(os.clock() - joinedAt)
+		local a = hex(T.Accent)
+		return string.format(
+			'<font color="%s">TIME</font> %d:%02d:%02d   <font color="%s">WALKED</font> %s studs   <font color="%s">JUMPS</font> %d   <font color="%s">KILLS</font> %d   <font color="%s">DEATHS</font> %d',
+			a, secs // 3600, (secs // 60) % 60, secs % 60, a, tostring(math.floor(distance)), a, jumps, a, Extra.kills or 0, a, Extra.deaths or 0
+		)
+	end
+
+	-- reset every switch and slider to how it started
+	function Extra.resetAllControls()
+		for _, c in ipairs(Extra.controlDefaults) do
+			pcall(c.api.Set, c.default)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
 -- MAIN WINDOW
 ---------------------------------------------------------------------------
 local windowScale, modalButton, Main, strokeGradient
@@ -5725,7 +7740,7 @@ end
 ---------------------------------------------------------------------------
 local BG_EFFECTS, rebuildBgFx, updateBgFx, logoStroke, closeButton, minimizeButton, tabList, footerKeyLabel, statsLabel, Content
 do
-BG_EFFECTS = { "None", "Snow", "Binary Rain", "Embers", "Stars", "Bubbles", "Hearts" }
+BG_EFFECTS = { "None", "Snow", "Binary Rain", "Embers", "Stars", "Bubbles", "Hearts", "Your Avatars" }
 
 local bgFx = create("Frame", {
 	Name = "BackgroundFX",
@@ -5737,7 +7752,7 @@ local bgFx = create("Frame", {
 })
 
 local particles = {}
-local RISING = { Embers = true, Bubbles = true, Hearts = true }
+local RISING = { Embers = true, Bubbles = true, Hearts = true, ["Your Avatars"] = true }
 
 local function resetParticle(p, scatter)
 	local mode = p.mode
@@ -5820,6 +7835,14 @@ local function newParticle(mode)
 			Parent = bgFx,
 		}, { round() })
 		p.stroke = create("UIStroke", { Thickness = 1, Transparency = 0.4, Color = T.Accent, Parent = p.obj })
+	elseif mode == "Your Avatars" then
+		local name = rng:NextNumber() < 0.5 and "Cat" or "CoolGuy"
+		local h = math.floor(rand(28, 48))
+		p.obj = Extra.pixelArt(name, "small", 0.5)
+		p.obj.AnchorPoint = Vector2.new(0.5, 0.5)
+		p.obj.Size = UDim2.fromOffset(math.floor(h * Extra.pixelAspect(name, "small")), h)
+		p.obj.ZIndex = 0
+		p.obj.Parent = bgFx
 	elseif mode == "Hearts" then
 		p.obj = create("TextLabel", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
@@ -5846,7 +7869,9 @@ function rebuildBgFx()
 	if mode == "None" then
 		return
 	end
-	for _ = 1, Settings.BgAmount do
+	-- pictures are heavier than dots, so there are fewer of them
+	local amount = mode == "Your Avatars" and math.min(Settings.BgAmount, 14) or Settings.BgAmount
+	for _ = 1, amount do
 		newParticle(mode)
 	end
 end
@@ -7432,6 +9457,8 @@ end
 -- PAGE 1: MOVEMENT
 ---------------------------------------------------------------------------
 do
+Extra.Main = Main
+Extra.makeButton = makeButton
 local pMove = addTab("Movement", 1)
 
 Section(pMove, "Flight")
@@ -7816,6 +9843,108 @@ Slider(pMove, {
 	end,
 })
 
+Section(pMove, "Jumps & Slams")
+Toggle(pMove, {
+	Name = "Long Jump",
+	Desc = "Jumping while you run launches you forward",
+	Callback = function(on)
+		State.LongJump = on
+	end,
+})
+Slider(pMove, {
+	Name = "Long Jump Power",
+	Min = 10,
+	Max = 150,
+	Default = State.LongJumpPower,
+	Callback = function(v)
+		State.LongJumpPower = v
+	end,
+})
+Toggle(pMove, {
+	Name = "Ground Pound",
+	Desc = "Press H in the air to slam down with a shockwave",
+	Callback = function(on)
+		State.GroundPound = on
+	end,
+})
+
+Section(pMove, "Slide & Hover")
+Toggle(pMove, {
+	Name = "Ice Skates",
+	Desc = "Slippery! You keep sliding after you let go",
+	Callback = function(on)
+		State.IceSkates = on
+	end,
+})
+Toggle(pMove, {
+	Name = "Hoverboard",
+	Desc = "Ride a glowing board that floats over the ground",
+	Callback = function(on)
+		State.Hoverboard = on
+	end,
+})
+Slider(pMove, {
+	Name = "Hover Height",
+	Min = 1,
+	Max = 15,
+	Step = 0.5,
+	Default = State.HoverHeight,
+	Suffix = " studs",
+	Callback = function(v)
+		State.HoverHeight = v
+	end,
+})
+Toggle(pMove, {
+	Name = "Walk On Water",
+	Desc = "Stand and run on top of water like it's ground",
+	Callback = function(on)
+		State.WaterWalk = on
+	end,
+})
+
+Section(pMove, "Time Tricks")
+Toggle(pMove, {
+	Name = "Rewind",
+	Desc = "Hold R to rewind where you've been, like a time machine",
+	Callback = function(on)
+		State.Rewind = on
+		if not on then
+			Extra.stopRewind()
+		end
+	end,
+})
+Slider(pMove, {
+	Name = "Rewind Seconds",
+	Min = 2,
+	Max = 20,
+	Default = State.RewindSeconds,
+	Suffix = "s",
+	Callback = function(v)
+		State.RewindSeconds = v
+	end,
+})
+Toggle(pMove, {
+	Name = "Alt + Click To Walk",
+	Desc = "Hold Alt and click somewhere to walk there by yourself",
+	Callback = function(on)
+		State.ClickWalk = on
+	end,
+})
+Dropdown(pMove, {
+	Name = "Speed Preset",
+	NoConfig = true,
+	Options = { "Pick one...", "Normal (16)", "Fast (32)", "Super (60)", "Sonic (120)", "Light Speed (250)" },
+	Default = "Pick one...",
+	Callback = function(v)
+		local speed = tonumber(string.match(v, "%((%d+)%)"))
+		local walk = Extra.getControl and Extra.getControl("Walk Speed")
+		if speed and walk then
+			walk.Set(speed)
+			notify("Speed", "Walk speed set to " .. speed .. ".", 2)
+		end
+	end,
+})
+
 Section(pMove, "Physics")
 local gravitySlider = Slider(pMove, {
 	Name = "Gravity",
@@ -8108,6 +10237,91 @@ Toggle(pCombat, {
 	end,
 })
 
+Section(pCombat, "Kills & Hits")
+Toggle(pCombat, {
+	Name = "Kill Counter",
+	Desc = "Kills, streak and deaths at the top of your screen",
+	Callback = function(on)
+		State.KillCounter = on
+		Extra.renderKills()
+	end,
+})
+Dropdown(pCombat, {
+	Name = "Kill Effect",
+	Options = Extra.KILL_EFFECTS,
+	Default = State.KillEffect,
+	Callback = function(v)
+		State.KillEffect = v
+	end,
+})
+Toggle(pCombat, {
+	Name = "Kill Effect For Everyone",
+	Desc = "Play the kill effect on every death, not just your kills",
+	NoHud = true,
+	Callback = function(on)
+		State.KillEffectEveryone = on
+	end,
+})
+ButtonRow(pCombat, {
+	{
+		"Preview Kill Effect",
+		function()
+			Extra.previewKillEffect()
+		end,
+		"ghost",
+	},
+})
+Toggle(pCombat, {
+	Name = "Hit Markers",
+	Desc = "An X on your crosshair when you hit someone with a tool",
+	Callback = function(on)
+		State.HitMarkers = on
+	end,
+})
+Toggle(pCombat, {
+	Name = "Hit Sound",
+	Desc = "A ping sound with every hit marker",
+	NoHud = true,
+	Default = true,
+	Callback = function(on)
+		State.HitSound = on
+	end,
+})
+InfoRow(pCombat, "Kills, streaks and kill effects work in games that tag who did the damage (most weapon kits do).")
+
+Section(pCombat, "Awareness")
+Toggle(pCombat, {
+	Name = "Danger Sense",
+	Desc = "Warns you when an enemy close by is facing you",
+	Callback = function(on)
+		State.DangerSense = on
+	end,
+})
+Slider(pCombat, {
+	Name = "Danger Range",
+	Min = 20,
+	Max = 300,
+	Default = State.DangerRange,
+	Suffix = " studs",
+	Callback = function(v)
+		State.DangerRange = v
+	end,
+})
+Toggle(pCombat, {
+	Name = "Low Health Warning",
+	Desc = "Red glowing screen edges when your health is low",
+	Callback = function(on)
+		State.LowHealthWarning = on
+	end,
+})
+Toggle(pCombat, {
+	Name = "Auto Equip Last Tool",
+	Desc = "Pulls out the tool you were holding after you respawn",
+	Callback = function(on)
+		State.AutoEquip = on
+	end,
+})
+
 
 end
 
@@ -8385,6 +10599,74 @@ Toggle(pVis, {
 	Desc = "Tells you when someone dies, and who got them",
 	Callback = function(on)
 		State.KillFeed = on
+	end,
+})
+
+Section(pVis, "Screen")
+Dropdown(pVis, {
+	Name = "Screen Filter",
+	Options = Extra.FILTER_NAMES,
+	Default = "None",
+	Callback = function(v)
+		Extra.setFilter(v)
+	end,
+})
+Toggle(pVis, {
+	Name = "Vignette",
+	Desc = "Darker screen edges, like a movie",
+	Callback = function(on)
+		State.Vignette = on
+	end,
+})
+Slider(pVis, {
+	Name = "Vignette Strength",
+	Min = 10,
+	Max = 90,
+	Default = State.VignetteStrength,
+	Suffix = "%",
+	Callback = function(v)
+		State.VignetteStrength = v
+	end,
+})
+Toggle(pVis, {
+	Name = "Over The Shoulder",
+	Desc = "Moves the camera beside your character, like a shooter game",
+	Callback = function(on)
+		State.Shoulder = on
+	end,
+})
+Slider(pVis, {
+	Name = "Shoulder Side",
+	Min = -3,
+	Max = 3,
+	Step = 0.1,
+	Default = State.ShoulderSide,
+	Callback = function(v)
+		State.ShoulderSide = v
+	end,
+})
+
+Section(pVis, "Extra ESP")
+Toggle(pVis, {
+	Name = "Player Trails",
+	Desc = "Everyone else leaves a glowing trail behind them",
+	Callback = function(on)
+		State.PlayerTrails = on
+		Extra.setPlayerTrails(on)
+	end,
+})
+Toggle(pVis, {
+	Name = "Tool ESP",
+	Desc = "Shows tools and weapons lying around the map",
+	Callback = function(on)
+		State.ToolESP = on
+	end,
+})
+Toggle(pVis, {
+	Name = "Footprints",
+	Desc = "You leave glowing footprints that fade away",
+	Callback = function(on)
+		State.Footprints = on
 	end,
 })
 
@@ -8748,6 +11030,264 @@ Slider(pFun, {
 	end,
 })
 
+-- a showcase row with both of your avatars (used here and in Credits)
+function Extra.avatarShowcase(page)
+	local row = Row(page, 170, false)
+	local pics = {}
+	for i, name in ipairs(Extra.AVATARS) do
+		local holder = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(i == 1 and 0.3 or 0.7, 0.45),
+			Size = UDim2.fromOffset(math.floor(120 * Extra.pixelAspect(name, "full")), 120),
+			BackgroundTransparency = 1,
+			Parent = row,
+		})
+		Extra.pixelArt(name, "full").Parent = holder
+		label({
+			Text = string.upper(Extra.AVATAR_TITLES[name]),
+			TextSize = 12,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(i == 1 and 0.3 or 0.7, 0, 1, -6),
+			Size = UDim2.fromOffset(140, 16),
+			Theme = { TextColor3 = "Accent" },
+			Parent = row,
+		})
+		pics[i] = holder
+	end
+	RunService.RenderStepped:Connect(function()
+		if not row.Parent or not panelOpen then
+			return
+		end
+		local t = os.clock()
+		for i, holder in ipairs(pics) do
+			holder.Position = UDim2.new(i == 1 and 0.3 or 0.7, 0, 0.45, math.sin(t * 2 + i * 1.7) * 4)
+			holder.Rotation = math.sin(t * 1.3 + i) * 3
+		end
+	end)
+	return row
+end
+
+Section(pFun, "Your Avatars (only you see these)")
+Extra.avatarShowcase(pFun)
+Toggle(pFun, {
+	Name = "Avatar Particles",
+	Desc = "Your two avatars pop up all around your character",
+	Callback = function(on)
+		State.AvatarParticles = on
+	end,
+})
+Dropdown(pFun, {
+	Name = "Avatar Style",
+	Options = { "Pop Up", "Orbit", "Halo", "Fountain", "Rain", "Buddy" },
+	Default = State.AvatarStyle,
+	Callback = function(v)
+		State.AvatarStyle = v
+	end,
+})
+Dropdown(pFun, {
+	Name = "Which Avatar",
+	Options = { "Both", "Cat", "Cool Guy" },
+	Default = State.AvatarWhich,
+	Callback = function(v)
+		State.AvatarWhich = v
+	end,
+})
+Slider(pFun, {
+	Name = "How Many Avatars",
+	Min = 1,
+	Max = 20,
+	Default = State.AvatarCount,
+	Callback = function(v)
+		State.AvatarCount = v
+	end,
+})
+Slider(pFun, {
+	Name = "Avatar Size",
+	Min = 1,
+	Max = 8,
+	Step = 0.5,
+	Default = State.AvatarSize,
+	Suffix = " studs",
+	Callback = function(v)
+		State.AvatarSize = v
+	end,
+})
+Slider(pFun, {
+	Name = "Avatar Speed",
+	Min = 0.2,
+	Max = 4,
+	Step = 0.1,
+	Default = State.AvatarSpeed,
+	Suffix = "x",
+	Callback = function(v)
+		State.AvatarSpeed = v
+	end,
+})
+Dropdown(pFun, {
+	Name = "Avatar Detail",
+	Options = { "Low", "High" },
+	Default = State.AvatarQuality,
+	Callback = function(v)
+		State.AvatarQuality = v
+	end,
+})
+ButtonRow(pFun, {
+	{
+		"Avatar Burst!",
+		function()
+			Extra.avatarBurst()
+		end,
+	},
+})
+InfoRow(pFun, "High detail looks sharper but is heavier, so it shows 8 at most.")
+
+Section(pFun, "Party")
+Toggle(pFun, {
+	Name = "Balloon",
+	Desc = "Hold a balloon: big jumps and slow, floaty falls",
+	Callback = function(on)
+		State.Balloon = on
+	end,
+})
+ButtonRow(pFun, {
+	{
+		"Dance Floor",
+		function()
+			Extra.danceFloor()
+		end,
+	},
+	{
+		"Remove Floor",
+		function()
+			Extra.clearDanceFloor()
+		end,
+		"ghost",
+	},
+})
+ButtonRow(pFun, {
+	{
+		"Clone Army",
+		function()
+			Extra.cloneArmy()
+		end,
+	},
+	{
+		"Clear Clones",
+		function()
+			Extra.clearStatues()
+		end,
+		"ghost",
+	},
+})
+
+Section(pFun, "Over Your Head (only you see it)")
+Dropdown(pFun, {
+	Name = "Mood Emoji",
+	Options = Extra.MOODS,
+	Default = "None",
+	Callback = function(v)
+		State.Mood = v
+	end,
+})
+local titleBox = TextInput(pFun, "Type a title for over your head...")
+ButtonRow(pFun, {
+	{
+		"Set Title",
+		function()
+			State.CustomTitle = string.sub(titleBox.Text, 1, 40)
+		end,
+	},
+	{
+		"Clear Title",
+		function()
+			State.CustomTitle = ""
+			titleBox.Text = ""
+		end,
+		"ghost",
+	},
+})
+
+Section(pFun, "Music Player")
+local musicBox = TextInput(pFun, "Paste a sound ID, like 1837849285")
+ButtonRow(pFun, {
+	{
+		"Play",
+		function()
+			Extra.playMusic(musicBox.Text)
+		end,
+	},
+	{
+		"Stop",
+		function()
+			Extra.stopMusic()
+		end,
+		"ghost",
+	},
+})
+Slider(pFun, {
+	Name = "Music Volume",
+	Min = 0,
+	Max = 100,
+	Default = State.MusicVolume,
+	Suffix = "%",
+	Callback = function(v)
+		State.MusicVolume = v
+		Extra.setMusicVolume(v)
+	end,
+})
+Slider(pFun, {
+	Name = "Music Speed",
+	Min = 0.5,
+	Max = 2,
+	Step = 0.05,
+	Default = 1,
+	Suffix = "x",
+	Callback = function(v)
+		Extra.setMusicSpeed(v)
+	end,
+})
+Toggle(pFun, {
+	Name = "Loop Music",
+	NoHud = true,
+	Default = true,
+	Callback = function(on)
+		State.MusicLoop = on
+		Extra.setMusicLoop(on)
+	end,
+})
+InfoRow(pFun, "Only you hear it. Roblox only plays sounds this game is allowed to use.")
+
+Section(pFun, "Cinematic Camera")
+Toggle(pFun, {
+	Name = "Orbit Camera",
+	Desc = "The camera slowly spins around you. Great for videos",
+	Callback = function(on)
+		State.OrbitCam = on
+	end,
+})
+Slider(pFun, {
+	Name = "Orbit Camera Speed",
+	Min = 0.2,
+	Max = 5,
+	Step = 0.1,
+	Default = State.OrbitCamSpeed,
+	Suffix = "x",
+	Callback = function(v)
+		State.OrbitCamSpeed = v
+	end,
+})
+Slider(pFun, {
+	Name = "Orbit Camera Distance",
+	Min = 6,
+	Max = 60,
+	Default = State.OrbitCamDistance,
+	Suffix = " studs",
+	Callback = function(v)
+		State.OrbitCamDistance = v
+	end,
+})
+
 Section(pFun, "Part Magnet")
 Toggle(pFun, {
 	Name = "Part Magnet",
@@ -9086,6 +11626,72 @@ Slider(pPlayers, {
 	end,
 })
 
+Dropdown(pPlayers, {
+	Name = "Swarm Pattern",
+	Options = Extra.SWARM_PATTERNS,
+	Default = State.SwarmPattern,
+	Callback = function(v)
+		State.SwarmPattern = v
+	end,
+})
+
+Section(pPlayers, "Target Tools")
+ButtonRow(pPlayers, {
+	{
+		"Teleport To Random",
+		function()
+			Extra.teleportRandom()
+		end,
+	},
+	{
+		"Avatar Picture",
+		function()
+			local target = needTarget()
+			if target then
+				Extra.showAvatarCard(target)
+			end
+		end,
+		"ghost",
+	},
+	{
+		"Who's My Friend?",
+		function()
+			task.spawn(Extra.findFriends)
+		end,
+		"ghost",
+	},
+})
+Toggle(pPlayers, {
+	Name = "Line To Target",
+	Desc = "A glowing line from you to your target, with the distance",
+	Callback = function(on)
+		State.TargetLine = on
+	end,
+})
+Toggle(pPlayers, {
+	Name = "Look At Target",
+	Desc = "Your character always turns to face your target",
+	Callback = function(on)
+		State.LookAtTarget = on
+	end,
+})
+Toggle(pPlayers, {
+	Name = "Path Tracker",
+	Desc = "Leaves dots everywhere your target walks",
+	Callback = function(on)
+		State.PathTracker = on
+	end,
+})
+Toggle(pPlayers, {
+	Name = "Hide Target (for you)",
+	Desc = "Makes just your target invisible on your screen",
+	Callback = function(on)
+		State.HideTarget = on
+	end,
+})
+
+Section(pPlayers, "Watch")
+
 spectateToggle = Toggle(pPlayers, {
 	Name = "Spectate",
 	NoConfig = true,
@@ -9328,6 +11934,198 @@ Dropdown(pWorld, {
 })
 InfoRow(pWorld, "World themes only change how things look for you.")
 
+
+Section(pWorld, "Build Mode (only you see it)")
+Toggle(pWorld, {
+	Name = "Build Mode",
+	Desc = "Click to place blocks. You can stand on them!",
+	Callback = function(on)
+		State.BuildMode = on
+	end,
+})
+Slider(pWorld, {
+	Name = "Block Size",
+	Min = 1,
+	Max = 12,
+	Default = State.BuildSize,
+	Suffix = " studs",
+	Callback = function(v)
+		State.BuildSize = v
+	end,
+})
+ColorPicker(pWorld, {
+	Name = "Block Color",
+	Default = State.BuildColor,
+	Callback = function(c)
+		State.BuildColor = c
+	end,
+})
+Dropdown(pWorld, {
+	Name = "Block Material",
+	Options = Extra.BUILD_MATERIALS,
+	Default = State.BuildMaterial,
+	Callback = function(v)
+		State.BuildMaterial = v
+	end,
+})
+ButtonRow(pWorld, {
+	{
+		"Undo Block",
+		function()
+			Extra.undoBlock()
+		end,
+		"ghost",
+	},
+	{
+		"Trampoline",
+		function()
+			Extra.spawnTrampoline()
+		end,
+	},
+	{
+		"Clear All",
+		function()
+			Extra.clearBuilds()
+		end,
+		"danger",
+	},
+})
+Slider(pWorld, {
+	Name = "Trampoline Power",
+	Min = 40,
+	Max = 300,
+	Default = State.TrampolinePower,
+	Callback = function(v)
+		State.TrampolinePower = v
+	end,
+})
+
+Section(pWorld, "Sky & Wind")
+Dropdown(pWorld, {
+	Name = "Gravity Preset",
+	NoConfig = true,
+	Options = { "Pick one...", "Earth (196.2)", "Moon (32.4)", "Mars (74.3)", "Floaty (50)", "Space (8)", "Super Heavy (400)" },
+	Default = "Pick one...",
+	Callback = function(v)
+		local g = tonumber(string.match(v, "%(([%d%.]+)%)"))
+		local gravity = Extra.getControl and Extra.getControl("Gravity")
+		if g and gravity then
+			gravity.Set(g)
+			notify("Gravity", "Gravity set to " .. g .. ".", 2)
+		end
+	end,
+})
+Slider(pWorld, {
+	Name = "Wind Strength",
+	Min = 0,
+	Max = 100,
+	Default = 0,
+	Callback = function(v)
+		State.WindStrength = v
+		Extra.applyWind()
+	end,
+})
+Slider(pWorld, {
+	Name = "Wind Direction",
+	Min = 0,
+	Max = 360,
+	Default = 0,
+	Suffix = "°",
+	Callback = function(v)
+		State.WindDirection = v
+		Extra.applyWind()
+	end,
+})
+Toggle(pWorld, {
+	Name = "Custom Clouds",
+	Desc = "Real 3D clouds you can change",
+	Callback = function(on)
+		Extra.setClouds(on)
+	end,
+})
+Slider(pWorld, {
+	Name = "Cloud Cover",
+	Min = 0,
+	Max = 1,
+	Step = 0.05,
+	Default = State.CloudCover,
+	Callback = function(v)
+		State.CloudCover = v
+		Extra.applyClouds()
+	end,
+})
+Slider(pWorld, {
+	Name = "Cloud Density",
+	Min = 0,
+	Max = 1,
+	Step = 0.05,
+	Default = State.CloudDensity,
+	Callback = function(v)
+		State.CloudDensity = v
+		Extra.applyClouds()
+	end,
+})
+ColorPicker(pWorld, {
+	Name = "Cloud Color",
+	Default = State.CloudColor,
+	Callback = function(c)
+		State.CloudColor = c
+		Extra.applyClouds()
+	end,
+})
+
+Section(pWorld, "Water")
+State.WaterTransparency = Extra.originalWater.transparency
+State.WaterWaves = Extra.originalWater.waves
+local waterColor = ColorPicker(pWorld, {
+	Name = "Water Color",
+	NoConfig = true,
+	Default = Extra.originalWater.color,
+	Callback = function(c)
+		State.WaterColor = c
+		Extra.applyWater()
+	end,
+})
+local waterClear = Slider(pWorld, {
+	Name = "Water Transparency",
+	NoConfig = true,
+	Min = 0,
+	Max = 1,
+	Step = 0.05,
+	Default = Extra.originalWater.transparency,
+	Callback = function(v)
+		State.WaterTransparency = v
+		Extra.applyWater()
+	end,
+})
+local waterWaves = Slider(pWorld, {
+	Name = "Water Waves",
+	NoConfig = true,
+	Min = 0,
+	Max = 1,
+	Step = 0.05,
+	Default = Extra.originalWater.waves,
+	Callback = function(v)
+		State.WaterWaves = v
+		Extra.applyWater()
+	end,
+})
+ButtonRow(pWorld, {
+	{
+		"Reset Water",
+		function()
+			Extra.resetWater()
+			State.WaterColor = nil
+			State.WaterTransparency = Extra.originalWater.transparency
+			State.WaterWaves = Extra.originalWater.waves
+			waterColor.Set(Extra.originalWater.color)
+			waterClear.Set(Extra.originalWater.transparency, true)
+			waterWaves.Set(Extra.originalWater.waves, true)
+			Extra.resetWater()
+		end,
+		"ghost",
+	},
+})
 
 Section(pWorld, "Server")
 local serverLabel = InfoRow(pWorld, "")
@@ -9608,6 +12406,95 @@ ButtonRow(pSettings, {
 })
 
 
+Section(pSettings, "Menu Extras")
+Slider(pSettings, {
+	Name = "Corner Roundness",
+	Min = 0,
+	Max = 2,
+	Step = 0.1,
+	Default = 1,
+	Suffix = "x",
+	Callback = function(v)
+		Extra.setRoundness(v)
+	end,
+})
+Toggle(pSettings, {
+	Name = "Menu Border Glow",
+	Desc = "The menu's outline slowly pulses",
+	Callback = function(on)
+		Settings.BorderGlow = on
+	end,
+})
+local watermarkBox = TextInput(pSettings, "Custom watermark text (leave empty for CHIN'S MENU)")
+ButtonRow(pSettings, {
+	{
+		"Set Watermark",
+		function()
+			Settings.WatermarkText = string.sub(watermarkBox.Text, 1, 30)
+		end,
+	},
+	{
+		"Reset Watermark",
+		function()
+			Settings.WatermarkText = ""
+			watermarkBox.Text = ""
+		end,
+		"ghost",
+	},
+})
+
+Section(pSettings, "Session Stats")
+local statsInfo = InfoRow(pSettings, "")
+task.spawn(function()
+	while statsInfo.Parent do
+		if panelOpen then
+			statsInfo.Text = Extra.sessionText()
+		end
+		task.wait(1)
+	end
+end)
+
+Section(pSettings, "Quick Fixes")
+local resetArmed = 0
+ButtonRow(pSettings, {
+	{
+		"Low Performance Mode",
+		function()
+			for name, value in pairs({
+				["Background Effect"] = "None",
+				["Blur Behind Menu"] = false,
+				["Rainbow Mode"] = false,
+				["Pretty Graphics"] = false,
+				["Weather"] = "Clear",
+				["Avatar Particles"] = false,
+				["Footprints"] = false,
+				["Player Trails"] = false,
+			}) do
+				local c = Extra.getControl and Extra.getControl(name)
+				if c then
+					c.Set(value)
+				end
+			end
+			notify("Performance", "Turned off the heavy effects. The game should run smoother now.", 3)
+		end,
+		"ghost",
+	},
+	{
+		"Reset Everything",
+		function()
+			if os.clock() - resetArmed > 3 then
+				resetArmed = os.clock()
+				notify("Reset Everything", "Press it again within 3 seconds to reset every setting.", 3)
+				return
+			end
+			resetArmed = 0
+			Extra.resetAllControls()
+			notify("Reset Everything", "Every switch and slider is back to how it started.", 3)
+		end,
+		"danger",
+	},
+})
+
 Section(pSettings, "C Button")
 Toggle(pSettings, {
 	Name = "Show C Button",
@@ -9670,6 +12557,9 @@ KeybindRow(pSettings, "Swarm", "Swarm (selected player)")
 KeybindRow(pSettings, "Grapple", "Grapple Hook (hold)")
 KeybindRow(pSettings, "Fireball", "Throw Fireball")
 KeybindRow(pSettings, "CommandBar", "Command Bar")
+KeybindRow(pSettings, "GroundPound", "Ground Pound")
+KeybindRow(pSettings, "Rewind", "Rewind (hold)")
+
 InfoRow(pSettings, "Click a key box, then press the new key. Press <b>X</b> or Backspace to unbind it. Esc cancels.")
 
 Section(pSettings, "Mod Keybinds")
@@ -9849,6 +12739,9 @@ Section(pCredits, "Credits")
 InfoRow(pCredits, "Creator:  <font color=\"#ffffff\">" .. CREATOR .. "</font>")
 InfoRow(pCredits, "Version:  <font color=\"#ffffff\">" .. VERSION .. "</font>")
 InfoRow(pCredits, "Thanks for using " .. MENU_NAME_1 .. " " .. MENU_NAME_2 .. "!")
+Section(pCredits, "Chin's Avatars")
+Extra.avatarShowcase(pCredits)
+
 end
 
 ---------------------------------------------------------------------------
@@ -10014,6 +12907,12 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 			Extra.fireball(true)
 		elseif KEYBINDS.CommandBar and key == KEYBINDS.CommandBar then
 			task.spawn(Extra.openCommandBar)
+		elseif KEYBINDS.GroundPound and key == KEYBINDS.GroundPound then
+			if State.GroundPound then
+				Extra.groundPound()
+			end
+		elseif KEYBINDS.Rewind and key == KEYBINDS.Rewind then
+			Extra.startRewind()
 		elseif KEYBINDS.Dash and input.KeyCode == KEYBINDS.Dash then
 			dash()
 		elseif KEYBINDS.Zoom and input.KeyCode == KEYBINDS.Zoom then
@@ -10027,8 +12926,13 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		end
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1 and not State.Freecam then
 		local ctrl = keyDown(Enum.KeyCode.LeftControl) or keyDown(Enum.KeyCode.RightControl)
+		local alt = keyDown(Enum.KeyCode.LeftAlt) or keyDown(Enum.KeyCode.RightAlt)
 		if State.CtrlClickTP and ctrl then
 			teleportGunFire(UserInputService:GetMouseLocation())
+		elseif State.ClickWalk and alt then
+			Extra.clickWalk()
+		elseif State.BuildMode then
+			Extra.buildAt()
 		elseif State.Deleter then
 			deletePart()
 		elseif State.TeleportGun then
@@ -10043,6 +12947,9 @@ UserInputService.InputEnded:Connect(function(input)
 	end
 	if KEYBINDS.Grapple and input.KeyCode == KEYBINDS.Grapple then
 		Extra.stopGrapple()
+	end
+	if KEYBINDS.Rewind and input.KeyCode == KEYBINDS.Rewind then
+		Extra.stopRewind()
 	end
 end)
 
@@ -10166,7 +13073,9 @@ RunService.RenderStepped:Connect(function(dt)
 		if Settings.Watermark then
 			watermarkText.Text = string.format(
 				'<font color="%s">%s</font> %s  <font color="%s">|</font>  %d FPS  <font color="%s">|</font>  %dms  <font color="%s">|</font>  %s',
-				hex(T.Accent), MENU_NAME_1, MENU_NAME_2,
+				hex(T.Accent),
+				Settings.WatermarkText ~= "" and Extra.richSafe(Settings.WatermarkText) or MENU_NAME_1,
+				Settings.WatermarkText ~= "" and "" or MENU_NAME_2,
 				hex(T.Dim), fps, hex(T.Dim), ping, hex(T.Dim), os.date("%H:%M")
 			)
 		end
