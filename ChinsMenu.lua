@@ -1,6 +1,6 @@
 --[[
 	=====================================================================
-	  CHIN'S MENU  v7.0
+	  CHIN'S MENU  v8.0
 	  Made by chinscratch
 	=====================================================================
 	One LocalScript. Put it in StarterPlayer > StarterPlayerScripts.
@@ -25,6 +25,13 @@
 	  H ................. ground pound, in the air (when Ground Pound is on)
 	  Hold R ............ rewind time (when Rewind is on)
 	  Alt + Click ....... walk to that spot (when Alt + Click To Walk is on)
+	  Middle Click ...... select the player you click on
+	  [  and  ] ......... previous / next player
+	  Hold J ............ charge jump (when Charge Jump is on)
+	  T / Shift + T ..... backflip / front flip (when Flips is on)
+	  C ................. power slide (when Power Slide is on)
+
+	The Animations tab has emotes made by the menu itself, so they work in any game.
 
 	Every feature switch can get its own key: Settings > Mod Keybinds.
 	Click a key box and press a key to bind it, or press the X to unbind it.
@@ -48,7 +55,7 @@ local rng = Random.new()
 ---------------------------------------------------------------------------
 local MENU_NAME_1, MENU_NAME_2 = "CHIN'S", "MENU"
 local CREATOR = "chinscratch"
-local VERSION = "7.0"
+local VERSION = "8.0"
 local RANK_NAME = "ADMIN"
 
 local KEYBINDS = {
@@ -67,6 +74,11 @@ local KEYBINDS = {
 	CommandBar = Enum.KeyCode.Semicolon,
 	GroundPound = Enum.KeyCode.H,
 	Rewind = Enum.KeyCode.R,
+	ChargeJump = Enum.KeyCode.J,
+	Flip = Enum.KeyCode.T,
+	Slide = Enum.KeyCode.C,
+	NextTarget = Enum.KeyCode.RightBracket,
+	PrevTarget = Enum.KeyCode.LeftBracket,
 }
 local DEFAULT_KEYBINDS = table.clone(KEYBINDS)
 
@@ -169,6 +181,49 @@ local DEFAULT_GRAVITY = workspace.Gravity
 local DEFAULT_FOV = camera.FieldOfView
 
 local State = {
+	HopBoost = 0,
+	ChargeJump = false,
+	ChargeJumpPower = 150,
+	Flips = false,
+	PowerSlide = false,
+	WallRun = false,
+	AutoJump = false,
+	Moonwalk = false,
+	LandingShake = false,
+	CameraBob = false,
+	SpeedFOV = false,
+	AimTrainer = false,
+	AimTargets = 3,
+	AimTargetSize = 1.8,
+	NearbyList = false,
+	DamageDirection = false,
+	BigHeads = false,
+	BigHeadSize = 2.5,
+	SpeedLines = false,
+	Afterimages = false,
+	AfterimageRainbow = false,
+	Paintball = false,
+	PaintColor = "Rainbow",
+	Bubbles = false,
+	LaserEyes = false,
+	GlowSword = false,
+	RainbowRoad = false,
+	SwarmBee = true,
+	MiddleClickSelect = true,
+	CopyMoves = false,
+	MirrorWalk = false,
+	MirrorStyle = "Same Way",
+	FreezeTime = false,
+	Inspector = false,
+	Measure = false,
+	Coordinates = false,
+	EmoteSpeed = 1,
+	EmoteStopOnMove = true,
+	WalkStyle = "Normal",
+	Costume = "None",
+	WingSpeed = 1,
+	PartyEmote = "Random",
+	DanceParty = false,
 	LongJump = false,
 	LongJumpPower = 60,
 	GroundPound = false,
@@ -887,15 +942,25 @@ function rand(a, b)
 	return rng:NextNumber(a, b)
 end
 
+local tweakWasOn = false
 RunService.Stepped:Connect(function()
 	local char, root = player.Character, getRoot()
 	if not char or not root then
 		fxOffset, fxRotation = Vector3.zero, CFrame.identity
 		return
 	end
+	if not State.Tweak and tweakWasOn then
+		tweakWasOn = false
+		for _, motor in ipairs(getMotors(char)) do
+			if motor.Parent then
+				motor.Transform = CFrame.identity
+			end
+		end
+	end
 	if not State.Tweak and not State.Jackhammer and fxOffset == Vector3.zero and fxRotation == CFrame.identity then
 		return
 	end
+	tweakWasOn = State.Tweak
 
 	local newOffset, newRotation = Vector3.zero, CFrame.identity
 	if State.Tweak then
@@ -2443,9 +2508,7 @@ RunService.Heartbeat:Connect(function()
 	if not root or not hum or hum.Health <= 0 then
 		return
 	end
-	if State.BunnyHop and hum.MoveDirection.Magnitude > 0 and hum.FloorMaterial ~= Enum.Material.Air then
-		hum.Jump = true
-	end
+	-- (Bunny Hop lives in the v8 section now: setting Humanoid.Jump here got undone by the game's controls)
 	if State.AntiVoid then
 		if hum.FloorMaterial ~= Enum.Material.Air then
 			lastSafeSpot = root.CFrame
@@ -4982,7 +5045,18 @@ do -- SWARM: float in a circle around the selected player, even while they move
 		local t = os.clock()
 		local center = theirRoot.Position
 		local pos = center + Extra.swarmOffset(angle, t)
-		char:PivotTo(CFrame.lookAt(pos, center + Vector3.new(0, State.SwarmHeight * 0.4, 0)))
+		if State.SwarmBee then
+			-- bee mode: face the way you're flying, with a little buzzy wobble
+			local ahead = center + Extra.swarmOffset(angle + 0.12, t + 0.03)
+			local dir = ahead - pos
+			if dir.Magnitude < 0.01 then
+				dir = center - pos
+			end
+			pos += Vector3.new(math.sin(t * 37) * 0.15, math.sin(t * 43) * 0.2, math.cos(t * 31) * 0.15)
+			char:PivotTo(CFrame.lookAt(pos, pos + dir))
+		else
+			char:PivotTo(CFrame.lookAt(pos, center + Vector3.new(0, State.SwarmHeight * 0.4, 0)))
+		end
 		root.AssemblyLinearVelocity = Vector3.zero
 		root.AssemblyAngularVelocity = Vector3.zero
 	end)
@@ -5255,6 +5329,9 @@ do -- HUD extras: speedometer + position, keybinds overlay
 		{ "TogglePanel", "Menu" }, { "Dash", "Dash" }, { "Blink", "Blink" }, { "Zoom", "Zoom" },
 		{ "Sprint", "Sprint" }, { "Grapple", "Grapple" }, { "Fireball", "Fireball" },
 		{ "CommandBar", "Commands" }, { "GroundPound", "Ground Pound" }, { "Rewind", "Rewind" },
+		{ "ChargeJump", "Charge Jump" }, { "Flip", "Flip" }, { "Slide", "Slide" },
+		{ "NextTarget", "Next Player" }, { "PrevTarget", "Prev Player" },
+		{ "EmoteToggle", "Emote" }, { "EmoteRandom", "Random Emote" },
 		{ "HideAll", "Hide All" }, { "Panic", "Panic" },
 	}
 
@@ -5618,6 +5695,37 @@ do -- COMMAND BAR (press ; then type a command, like "fly" or "tp bob")
 			end
 			notify("Command", "Filters: " .. table.concat(Extra.FILTER_NAMES, ", "))
 		end },
+		{ "emote", "emote <name>", "Do an emote: floss, robot, worm...", function(a)
+			local want = string.lower(table.concat(a, " "))
+			for _, name in ipairs(Extra.SHOWN_EMOTES) do
+				if string.lower(name) == want or string.gsub(string.lower(name), "[%s%-]", "") == string.gsub(want, "[%s%-]", "") then
+					Extra.playEmote(name)
+					return
+				end
+			end
+			notify("Command", "Emotes: " .. table.concat(Extra.SHOWN_EMOTES, ", "), 8)
+		end },
+		{ "stopemote", "stopemote", "Stop your emote", function() Extra.stopEmote() end },
+		{ "randomemote", "randomemote", "Do a random emote", function() Extra.randomEmote() end },
+		{ "costume", "costume <name>", "bee, butterfly, dragon, fairy, bat, none", function(a)
+			local want = string.lower(a[1] or "")
+			for _, name in ipairs(Extra.COSTUME_NAMES) do
+				if string.lower(name) == want then
+					setControl("Costume", name)
+					return
+				end
+			end
+			notify("Command", "Costumes: " .. table.concat(Extra.COSTUME_NAMES, ", "))
+		end },
+		{ "dance", "dance", "Everyone dances (only you see it)", function() Extra.everyoneEmote("Random") end },
+		{ "stopdance", "stopdance", "Everyone stops dancing", function() Extra.stopEveryoneEmote() end },
+		{ "nearest", "nearest", "Select the closest player", function() Extra.selectNearest() end },
+		{ "next", "next", "Select the next player", function() Extra.cycleTarget(1) end },
+		{ "prev", "prev", "Select the previous player", function() Extra.cycleTarget(-1) end },
+		{ "fireworks", "fireworks", "Fireworks show!", function() Extra.fireworks(12) end },
+		{ "confetti", "confetti", "Confetti!", function() Extra.confetti() end },
+		{ "balls", "balls", "Spawn bouncy balls", function() Extra.spawnBalls(5) end },
+		{ "freeze", "freeze", "Freeze your target (for you)", function() Extra.freezeTarget() end },
 		{ "panic", "panic", "Turn every feature off", function() panic() end },
 		{ "rejoin", "rejoin", "Rejoin this server", function()
 			pcall(function()
@@ -5831,10 +5939,9 @@ do
 	end
 end
 
-do -- AVATAR PARTICLES: your pictures pop up around your character (only you see them)
-	local live = {}
+do -- AVATAR PARTICLES: your pictures pop up around a character (yours, or other menu users')
+	local emitters = {} -- [owner] = { live = {}, key = "" }
 	local bursts = {}
-	local builtKey = ""
 
 	local function easeOutBack(x)
 		local c = x - 1
@@ -5850,11 +5957,10 @@ do -- AVATAR PARTICLES: your pictures pop up around your character (only you see
 		return 1
 	end
 
-	local function avatarFor(i)
-		local which = State.AvatarWhich
-		if which == "Cat" then
+	local function avatarFor(cfg, i)
+		if cfg.which == "Cat" then
 			return "Cat"
-		elseif which == "Cool Guy" then
+		elseif cfg.which == "Cool Guy" then
 			return "CoolGuy"
 		end
 		return i % 2 == 1 and "Cat" or "CoolGuy"
@@ -5875,12 +5981,12 @@ do -- AVATAR PARTICLES: your pictures pop up around your character (only you see
 		return { part = part, scale = scale, t = 0, life = 1 }
 	end
 
-	local function clearLive()
-		for _, p in ipairs(live) do
+	local function clear(em)
+		for _, p in ipairs(em.live) do
 			p.part:Destroy()
 		end
-		table.clear(live)
-		builtKey = ""
+		table.clear(em.live)
+		em.key = ""
 	end
 
 	local function spawnPop(p, base)
@@ -5903,41 +6009,41 @@ do -- AVATAR PARTICLES: your pictures pop up around your character (only you see
 		p.fall = rand(7, 13)
 	end
 
-	local function build(base)
-		local quality = State.AvatarQuality == "High" and "full" or "small"
-		local count = State.AvatarCount
-		if State.AvatarStyle == "Buddy" then
-			count = State.AvatarWhich == "Both" and 2 or 1
+	local function build(em, cfg, base)
+		local quality = cfg.quality == "High" and "full" or "small"
+		local count = cfg.count
+		if cfg.style == "Buddy" then
+			count = cfg.which == "Both" and 2 or 1
 		elseif quality == "full" then
 			count = math.min(count, 8) -- high detail pictures are heavy
 		end
-		local height = State.AvatarSize
-		if State.AvatarStyle == "Halo" then
+		local height = cfg.size
+		if cfg.style == "Halo" then
 			height *= 0.45
-		elseif State.AvatarStyle == "Buddy" then
+		elseif cfg.style == "Buddy" then
 			height *= 1.4
 		end
 		for i = 1, count do
-			local p = makeOne(avatarFor(i), quality, height)
+			local p = makeOne(avatarFor(cfg, i), quality, height)
 			p.index = i
-			if State.AvatarStyle == "Pop Up" then
+			if cfg.style == "Pop Up" then
 				spawnPop(p, base)
 				p.t = p.life * (i - 1) / count -- spread them out so they don't all pop at once
-			elseif State.AvatarStyle == "Fountain" then
+			elseif cfg.style == "Fountain" then
 				spawnFountain(p, base)
 				p.delay = (i - 1) * 0.12
-			elseif State.AvatarStyle == "Rain" then
+			elseif cfg.style == "Rain" then
 				spawnRain(p, base, true)
 			else
 				p.pos = base
 			end
-			table.insert(live, p)
+			table.insert(em.live, p)
 		end
 	end
 
-	local function update(p, dt, clock, base, root, n)
-		local style = State.AvatarStyle
-		local speed = State.AvatarSpeed
+	local function update(p, cfg, dt, clock, base, root, n)
+		local style = cfg.style
+		local speed = cfg.speed
 		local target = 1
 		local pos
 		if style == "Pop Up" then
@@ -5984,6 +6090,25 @@ do -- AVATAR PARTICLES: your pictures pop up around your character (only you see
 		p.part.CFrame = CFrame.new(pos)
 	end
 
+	-- settings for one emitter: style, which, count, quality, size, speed
+	function Extra.myAvatarCfg()
+		if not State.AvatarParticles then
+			return nil
+		end
+		return {
+			style = State.AvatarStyle, which = State.AvatarWhich, count = State.AvatarCount,
+			quality = State.AvatarQuality, size = State.AvatarSize, speed = State.AvatarSpeed,
+		}
+	end
+
+	function Extra.rebuildAvatars()
+		for _, em in pairs(emitters) do
+			clear(em)
+		end
+	end
+
+	Extra.remoteAvatars = {} -- stays empty (no menu sync)
+
 	function Extra.avatarBurst()
 		local root = getRoot()
 		if not root then
@@ -6004,26 +6129,45 @@ do -- AVATAR PARTICLES: your pictures pop up around your character (only you see
 		flashAt(root.Position, T.AccentGlow, 6, 0.3)
 	end
 
-	function Extra.rebuildAvatars()
-		clearLive()
+	local function runEmitter(owner, cfg, root, dt, clock)
+		local em = emitters[owner]
+		if not em then
+			em = { live = {}, key = "" }
+			emitters[owner] = em
+		end
+		local key = table.concat({ cfg.style, cfg.which, cfg.count, cfg.quality, cfg.size }, "|")
+		if key ~= em.key then
+			clear(em)
+			build(em, cfg, root.Position)
+			em.key = key
+		end
+		local n = #em.live
+		for _, p in ipairs(em.live) do
+			update(p, cfg, dt, clock, root.Position, root, n)
+		end
 	end
 
 	RunService.RenderStepped:Connect(function(dt)
-		local root = getRoot()
-		if State.AvatarParticles and root then
-			local key = table.concat({ State.AvatarStyle, State.AvatarWhich, State.AvatarCount, State.AvatarQuality, State.AvatarSize }, "|")
-			if key ~= builtKey then
-				clearLive()
-				build(root.Position)
-				builtKey = key
+		local clock = os.clock()
+		local seen = {}
+		local myCfg, myRoot = Extra.myAvatarCfg(), getRoot()
+		if myCfg and myRoot then
+			runEmitter(player, myCfg, myRoot, dt, clock)
+			seen[player] = true
+		end
+		for plr, cfg in pairs(Extra.remoteAvatars) do
+			local char = plr.Parent == Players and plr.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			if root then
+				runEmitter(plr, cfg, root, dt, clock)
+				seen[plr] = true
 			end
-			local clock = os.clock()
-			local n = #live
-			for _, p in ipairs(live) do
-				update(p, dt, clock, root.Position, root, n)
+		end
+		for owner, em in pairs(emitters) do
+			if not seen[owner] then
+				clear(em)
+				emitters[owner] = nil
 			end
-		elseif #live > 0 then
-			clearLive()
 		end
 
 		for i = #bursts, 1, -1 do
@@ -7647,6 +7791,2720 @@ do
 	function Extra.resetAllControls()
 		for _, c in ipairs(Extra.controlDefaults) do
 			pcall(c.api.Set, c.default)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- v8: CUSTOM EMOTES (made from code, so they work in any game)
+---------------------------------------------------------------------------
+do
+	local A, rad, sin, abs = CFrame.Angles, math.rad, math.sin, math.abs
+	local function P(x, y, z)
+		return CFrame.new(x, y, z)
+	end
+	local function wave(t, speed, phase)
+		return sin(t * speed + (phase or 0))
+	end
+	local function pulse(t, speed, phase) -- 0..1
+		return (sin(t * speed + (phase or 0)) + 1) / 2
+	end
+	local function ease(x) -- smooth 0..1
+		x = math.clamp(x, 0, 1)
+		return x * x * (3 - 2 * x)
+	end
+
+	-- Every pose is written in the parent part's space:
+	--   arms/legs hang down; A(+a,0,0) swings them forward, A(0,0,+a) swings the right arm out to the right
+	--   A(-a,0,0) on the neck or waist leans forward, A(0,a,0) turns
+	-- ctx.t = time, ctx.h = how high your hips are off the ground, ctx.r6 = old 6-part body
+	local EMOTES = {
+		-- GOOFY -------------------------------------------------------------
+		{ "T-Pose", "Goofy", function(c)
+			return { rShoulder = A(0, 0, rad(90)), lShoulder = A(0, 0, rad(-90)), neck = A(0, 0, rad(4) * wave(c.t, 2)) }
+		end },
+		{ "Helicopter", "Goofy", function(c)
+			return {
+				root = P(0, 0.6 + wave(c.t, 3) * 0.3, 0) * A(0, c.t * 14, 0),
+				rShoulder = A(0, 0, rad(90)), lShoulder = A(0, 0, rad(-90)),
+				neck = A(rad(10), 0, 0),
+			}
+		end },
+		{ "Spaghetti Arms", "Goofy", function(c)
+			local t = c.t
+			return {
+				rShoulder = A(wave(t, 6) * 0.9, 0, 0.7 + wave(t, 5) * 0.7), rElbow = A(wave(t, 7, 1) * 1.2, 0, wave(t, 6, 2) * 0.6),
+				lShoulder = A(wave(t, 6, 2) * 0.9, 0, -0.7 - wave(t, 5, 1) * 0.7), lElbow = A(wave(t, 7, 3) * 1.2, 0, wave(t, 6) * 0.6),
+				waist = A(0, wave(t, 3) * 0.3, wave(t, 4) * 0.15), neck = A(0, 0, wave(t, 5, 1) * 0.3),
+			}
+		end },
+		{ "Rage Quit", "Goofy", function(c)
+			local t = c.t
+			return {
+				rShoulder = A(wave(t, 21) * 1.4, 0, 1.2 + wave(t, 17) * 0.8), rElbow = A(1 + wave(t, 19) * 0.8, 0, 0),
+				lShoulder = A(wave(t, 23, 1) * 1.4, 0, -1.2 - wave(t, 18) * 0.8), lElbow = A(1 + wave(t, 20) * 0.8, 0, 0),
+				neck = A(rad(15), wave(t, 25) * 0.5, 0),
+				root = P(wave(t, 31) * 0.08, abs(wave(t, 13)) * 0.25, 0),
+				rHip = A(wave(t, 14) * 0.4, 0, 0), lHip = A(-wave(t, 14) * 0.4, 0, 0),
+			}
+		end },
+		{ "Jellyfish", "Goofy", function(c)
+			local t = c.t
+			local p = pulse(t, 2.5)
+			return {
+				root = P(0, 0.6 + p * 0.8, 0),
+				rShoulder = A(0, 0, rad(40) + p * rad(80)), lShoulder = A(0, 0, -rad(40) - p * rad(80)),
+				rElbow = A(0, 0, -p * rad(50)), lElbow = A(0, 0, p * rad(50)),
+				rHip = A(wave(t, 5) * 0.3, 0, rad(15) * p), lHip = A(wave(t, 5, 2) * 0.3, 0, -rad(15) * p),
+				rKnee = A(-p * 0.8, 0, 0), lKnee = A(-p * 0.8, 0, 0),
+			}
+		end },
+		{ "Shocked", "Goofy", function(c)
+			local j = wave(c.t, 40) * 0.04
+			return {
+				rShoulder = A(rad(150) + j, 0, rad(30)), lShoulder = A(rad(150) - j, 0, rad(-30)),
+				rElbow = A(rad(70), 0, 0), lElbow = A(rad(70), 0, 0),
+				neck = A(rad(12), j * 3, 0), waist = A(rad(8), 0, 0),
+			}
+		end },
+		{ "Facepalm", "Goofy", function(c)
+			return {
+				rShoulder = A(rad(115), 0, rad(-25)), rElbow = A(rad(120), 0, 0),
+				neck = A(rad(-28), wave(c.t, 3) * 0.25, 0), waist = A(rad(-8), 0, 0),
+			}
+		end },
+		{ "Zombie", "Goofy", function(c)
+			local t = c.t
+			return {
+				rShoulder = A(rad(90) + wave(t, 3) * 0.1, 0, rad(-5)), lShoulder = A(rad(90) + wave(t, 3, 1) * 0.1, 0, rad(5)),
+				neck = A(rad(-10), 0, rad(20) * wave(t, 1.2)), waist = A(rad(-10), 0, rad(6) * wave(t, 2)),
+			}
+		end },
+		{ "Penguin", "Goofy", function(c)
+			local t = c.t
+			return {
+				rShoulder = A(rad(-10), 0, rad(22) + wave(t, 12) * rad(8)), lShoulder = A(rad(-10), 0, rad(-22) - wave(t, 12) * rad(8)),
+				root = A(0, 0, rad(10) * wave(t, 6)), neck = A(rad(12), 0, 0),
+				rHip = A(0, 0, rad(4)), lHip = A(0, 0, rad(-4)),
+			}
+		end },
+		{ "Chicken Dance", "Goofy", function(c)
+			local t = c.t
+			local f = pulse(t, 10)
+			return {
+				rShoulder = A(rad(-15), 0, rad(15) + f * rad(55)), lShoulder = A(rad(-15), 0, rad(-15) - f * rad(55)),
+				rElbow = A(rad(110), 0, 0), lElbow = A(rad(110), 0, 0),
+				neck = A(rad(-20) * pulse(t, 10, 1), 0, 0),
+				rKnee = A(-pulse(t, 5) * 0.5, 0, 0), lKnee = A(-pulse(t, 5, math.pi) * 0.5, 0, 0),
+				root = P(0, -pulse(t, 10) * 0.15, 0),
+			}
+		end },
+		{ "Worm", "Goofy", function(c)
+			local t = c.t * 6
+			return {
+				root = P(0, -(c.h - 0.6) + abs(sin(t)) * 0.5, 0) * A(rad(-90) + sin(t) * 0.25, 0, 0),
+				waist = A(sin(t + 1) * 0.5, 0, 0), neck = A(sin(t + 2) * 0.5, 0, 0),
+				rHip = A(sin(t + 3) * 0.6, 0, 0), lHip = A(sin(t + 3) * 0.6, 0, 0),
+				rShoulder = A(rad(-15), 0, rad(10)), lShoulder = A(rad(-15), 0, rad(-10)),
+			}
+		end },
+		{ "Headspin", "Goofy", function(c)
+			return {
+				root = P(0, c.h * 0.4, 0) * A(0, c.t * 12, 0) * A(math.pi, 0, 0),
+				rShoulder = A(0, 0, rad(70)), lShoulder = A(0, 0, rad(-70)),
+				rHip = A(0, 0, rad(35)), lHip = A(0, 0, rad(-35)),
+			}
+		end },
+		{ "Tornado", "Goofy", function(c)
+			return {
+				root = P(0, 0.4, 0) * A(0, c.t * 26, 0),
+				rShoulder = A(0, 0, rad(100)), lShoulder = A(0, 0, rad(-100)),
+				neck = A(rad(15), 0, 0),
+			}
+		end },
+		{ "Bee Buzz", "Goofy", function(c)
+			local t = c.t
+			local j = wave(t, 60) * 0.03
+			return {
+				root = P(0, wave(t, 4) * 0.2, 0) * A(rad(-25) + j, 0, j),
+				rShoulder = A(rad(50), 0, rad(10)), lShoulder = A(rad(50), 0, rad(-10)),
+				rElbow = A(rad(100) + wave(t, 30) * 0.2, 0, 0), lElbow = A(rad(100) + wave(t, 30, 1) * 0.2, 0, 0),
+				rHip = A(rad(55), 0, rad(8)), lHip = A(rad(55), 0, rad(-8)),
+				rKnee = A(rad(-80) + wave(t, 25) * 0.15, 0, 0), lKnee = A(rad(-80) + wave(t, 25, 1) * 0.15, 0, 0),
+				neck = A(rad(20), 0, 0),
+			}
+		end },
+
+		-- DANCES ------------------------------------------------------------
+		{ "Floss", "Dances", function(c)
+			local s = wave(c.t, 7)
+			return {
+				rShoulder = A(rad(28) * s, 0, rad(32) * s), lShoulder = A(-rad(28) * s, 0, rad(32) * s),
+				waist = A(0, 0, -rad(10) * s), root = P(-0.3 * s, 0, 0),
+			}
+		end },
+		{ "Robot", "Dances", function(c)
+			local KEYS = {
+				{ 90, 0, 0, 90, 0 }, { 90, 90, 30, 0, 25 }, { 0, 90, 0, 90, -25 }, { 45, 45, -30, 30, 0 },
+			}
+			local k = KEYS[math.floor(c.t * 2.5) % #KEYS + 1]
+			return {
+				rShoulder = A(rad(k[1]), 0, rad(10)), rElbow = A(rad(k[2]), 0, 0),
+				lShoulder = A(rad(k[4]), 0, rad(-10)), lElbow = A(rad(90 - k[2]), 0, 0),
+				neck = A(0, rad(k[5]), 0), waist = A(0, rad(k[3]), 0),
+			}
+		end },
+		{ "Disco Point", "Dances", function(c)
+			local s = wave(c.t, 4)
+			return {
+				rShoulder = A(rad(20) + rad(40) * s, 0, rad(95) + rad(55) * s), rElbow = A(rad(10), 0, 0),
+				lShoulder = A(0, 0, rad(-15)), lElbow = A(rad(60), 0, 0),
+				waist = A(0, 0, rad(-8) * s), neck = A(rad(10) * s, 0, rad(-10) * s),
+				root = P(0.2 * s, 0, 0),
+			}
+		end },
+		{ "Hype", "Dances", function(c)
+			local t = c.t
+			return {
+				rShoulder = A(rad(160), 0, rad(20) + rad(15) * wave(t, 8)), lShoulder = A(rad(160), 0, rad(-20) - rad(15) * wave(t, 8, 1)),
+				rElbow = A(rad(15) * pulse(t, 8), 0, 0), lElbow = A(rad(15) * pulse(t, 8, 1), 0, 0),
+				root = P(0, abs(wave(t, 6)) * 0.6, 0), neck = A(rad(15), 0, 0),
+			}
+		end },
+		{ "Jumping Jacks", "Dances", function(c)
+			local p = pulse(c.t, 7)
+			return {
+				rShoulder = A(0, 0, rad(170) * p), lShoulder = A(0, 0, rad(-170) * p),
+				rHip = A(0, 0, rad(25) * p), lHip = A(0, 0, rad(-25) * p),
+				root = P(0, 0.5 * p, 0),
+			}
+		end },
+		{ "Air Guitar", "Dances", function(c)
+			local t = c.t
+			return {
+				lShoulder = A(rad(60), 0, rad(-35)), lElbow = A(rad(20), 0, 0),
+				rShoulder = A(rad(35), 0, rad(-10)), rElbow = A(rad(70) + rad(35) * wave(t, 16), 0, 0),
+				neck = A(rad(-15) * pulse(t, 8), 0, 0), waist = A(rad(-10), 0, rad(6) * wave(t, 4)),
+				rKnee = A(-0.3 * pulse(t, 4), 0, 0), lKnee = A(-0.3 * pulse(t, 4), 0, 0),
+			}
+		end },
+		{ "Pony Ride", "Dances", function(c)
+			local t = c.t
+			local b = abs(wave(t, 9))
+			return {
+				root = P(0, -0.4 + b * 0.5, 0),
+				rShoulder = A(rad(50), 0, rad(-10)), lShoulder = A(rad(50), 0, rad(10)),
+				rElbow = A(rad(60) + b * 0.3, 0, 0), lElbow = A(rad(60) + b * 0.3, 0, 0),
+				rHip = A(rad(25) * wave(t, 4.5), 0, rad(10)), lHip = A(-rad(25) * wave(t, 4.5), 0, rad(-10)),
+				rKnee = A(-rad(40), 0, 0), lKnee = A(-rad(40), 0, 0),
+			}
+		end },
+		{ "Cossack Kicks", "Dances", function(c)
+			local t = c.t
+			local side = wave(t, 6) > 0
+			local k = abs(wave(t, 6))
+			return {
+				root = P(0, -1.1, 0),
+				rHip = A(side and rad(85) * k or rad(70), 0, 0), rKnee = A(side and 0 or rad(-120), 0, 0),
+				lHip = A(side and rad(70) or rad(85) * k, 0, 0), lKnee = A(side and rad(-120) or 0, 0, 0),
+				rShoulder = A(rad(85), 0, rad(-30)), lShoulder = A(rad(85), 0, rad(30)),
+				rElbow = A(rad(70), 0, 0), lElbow = A(rad(70), 0, 0),
+			}
+		end },
+		{ "Ballerina", "Dances", function(c)
+			return {
+				root = P(0, 0.3, 0) * A(0, c.t * 7, 0),
+				rShoulder = A(0, 0, rad(165)), rElbow = A(0, 0, rad(-25)),
+				lShoulder = A(rad(20), 0, rad(-60)), lElbow = A(rad(40), 0, 0),
+				lHip = A(rad(30), 0, rad(-20)), lKnee = A(rad(-90), 0, 0),
+				neck = A(rad(10), 0, 0),
+			}
+		end },
+		{ "Head Bang", "Dances", function(c)
+			local t = c.t
+			return {
+				neck = A(-rad(40) * pulse(t, 12), 0, 0), waist = A(-rad(15) * pulse(t, 12, -0.5), 0, 0),
+				rShoulder = A(rad(170), 0, rad(10)), rElbow = A(rad(10), 0, 0),
+				lShoulder = A(rad(40), 0, rad(-20)), lElbow = A(rad(80), 0, 0),
+				rKnee = A(-0.25 * pulse(t, 12), 0, 0), lKnee = A(-0.25 * pulse(t, 12), 0, 0),
+			}
+		end },
+
+		-- POSES -------------------------------------------------------------
+		{ "Dab", "Poses", function(c)
+			local p = ease(c.t * 4)
+			return {
+				rShoulder = A(rad(30) * p, 0, rad(125) * p), lShoulder = A(rad(95) * p, 0, rad(-45) * p),
+				lElbow = A(rad(110) * p, 0, 0), neck = A(rad(-30) * p, 0, rad(25) * p),
+				waist = A(0, rad(-10) * p, 0),
+			}
+		end },
+		{ "Superhero", "Poses", function(c)
+			return {
+				rShoulder = A(rad(170), 0, rad(-8)), lShoulder = A(0, 0, rad(-35)), lElbow = A(rad(100), 0, rad(30)),
+				waist = A(rad(8), 0, 0), neck = A(rad(12), rad(-15), 0),
+				rHip = A(0, 0, rad(10)), lHip = A(0, 0, rad(-10)),
+				root = P(0, wave(c.t, 2) * 0.05, 0),
+			}
+		end },
+		{ "Superhero Fly", "Poses", function(c)
+			return {
+				root = P(0, 0.8 + wave(c.t, 2) * 0.25, 0) * A(rad(-80), 0, 0),
+				rShoulder = A(rad(175), 0, 0), lShoulder = A(rad(-10), 0, rad(-10)),
+				neck = A(rad(55), 0, 0), rKnee = A(rad(-15), 0, 0),
+			}
+		end },
+		{ "Salute", "Poses", function(c)
+			local p = ease(c.t * 3)
+			return {
+				rShoulder = A(rad(75) * p, 0, rad(65) * p), rElbow = A(rad(125) * p, 0, 0),
+				neck = A(rad(5) * p, 0, 0),
+			}
+		end },
+		{ "Shrug", "Poses", function(c)
+			local p = pulse(c.t, 3)
+			return {
+				rShoulder = A(rad(10), 0, rad(15) + rad(15) * p), rElbow = A(rad(85), 0, 0),
+				lShoulder = A(rad(10), 0, rad(-15) - rad(15) * p), lElbow = A(rad(85), 0, 0),
+				neck = A(0, 0, rad(18) * p), root = P(0, 0.12 * p, 0),
+			}
+		end },
+		{ "Bow", "Poses", function(c)
+			local p = ease(c.t * 1.5)
+			return {
+				waist = A(rad(-65) * p, 0, 0), neck = A(rad(-20) * p, 0, 0),
+				rShoulder = A(rad(40) * p, 0, rad(-25) * p), rElbow = A(rad(80) * p, 0, 0),
+				lShoulder = A(rad(-20) * p, 0, 0),
+			}
+		end },
+		{ "Meditate", "Poses", function(c)
+			local t = c.t
+			return {
+				root = P(0, 0.4 + wave(t, 1.5) * 0.25, 0),
+				rHip = A(rad(85), 0, rad(35)), rKnee = A(rad(-130), 0, 0),
+				lHip = A(rad(85), 0, rad(-35)), lKnee = A(rad(-130), 0, 0),
+				rShoulder = A(rad(25), 0, rad(18)), rElbow = A(rad(55), 0, 0),
+				lShoulder = A(rad(25), 0, rad(-18)), lElbow = A(rad(55), 0, 0),
+				neck = A(rad(-5), 0, 0),
+			}
+		end },
+		{ "Sleep", "Poses", function(c)
+			local b = wave(c.t, 1.6)
+			return {
+				root = P(0, -(c.h - 0.6), 0) * A(rad(90), 0, 0),
+				waist = A(b * 0.04, 0, 0), neck = A(rad(10), rad(30), 0),
+				rShoulder = A(rad(-10), 0, rad(15)), lShoulder = A(rad(160), 0, rad(-20)), lElbow = A(rad(40), 0, 0),
+				rKnee = A(rad(-20), 0, 0),
+			}
+		end },
+		{ "Thinking", "Poses", function(c)
+			return {
+				rShoulder = A(rad(80), 0, rad(-15)), rElbow = A(rad(140), 0, 0),
+				lShoulder = A(rad(40), 0, rad(15)), lElbow = A(rad(95), 0, 0),
+				neck = A(rad(12), 0, rad(12) + rad(4) * wave(c.t, 1.5)),
+			}
+		end },
+
+		-- MOVES -------------------------------------------------------------
+		{ "Ninja Run", "Moves", function()
+			return {
+				rShoulder = A(rad(-75), 0, rad(12)), lShoulder = A(rad(-75), 0, rad(-12)),
+				waist = A(rad(-28), 0, 0), neck = A(rad(22), 0, 0),
+			}
+		end, true },
+		{ "Boxing", "Moves", function(c)
+			local t = c.t
+			local r = math.max(0, wave(t, 9))
+			local l = math.max(0, wave(t, 9, math.pi))
+			return {
+				rShoulder = A(rad(55) + rad(40) * r, 0, rad(-10)), rElbow = A(rad(110) * (1 - r), 0, 0),
+				lShoulder = A(rad(55) + rad(40) * l, 0, rad(10)), lElbow = A(rad(110) * (1 - l), 0, 0),
+				waist = A(0, rad(20) * (l - r), 0), root = P(0, -0.2 + abs(wave(t, 4.5)) * 0.15, 0),
+				rKnee = A(rad(-20), 0, 0), lKnee = A(rad(-20), 0, 0), rHip = A(rad(10), 0, 0),
+			}
+		end },
+		{ "Wave Big", "Moves", function(c)
+			return {
+				rShoulder = A(0, 0, rad(150)), rElbow = A(0, 0, rad(35) * wave(c.t, 8)),
+				neck = A(0, 0, rad(8) * wave(c.t, 4)),
+			}
+		end },
+		{ "Clap", "Moves", function(c)
+			local s = pulse(c.t, 10)
+			return {
+				rShoulder = A(rad(70), 0, rad(-12) + rad(28) * s), lShoulder = A(rad(70), 0, rad(12) - rad(28) * s),
+				rElbow = A(rad(30), 0, 0), lElbow = A(rad(30), 0, 0),
+			}
+		end, true },
+		{ "Muscle Flex", "Moves", function(c)
+			local p = pulse(c.t, 4)
+			return {
+				rShoulder = A(0, 0, rad(90)), rElbow = A(0, 0, rad(70) + rad(30) * p),
+				lShoulder = A(0, 0, rad(-90)), lElbow = A(0, 0, rad(-70) - rad(30) * p),
+				waist = A(rad(5), 0, 0), neck = A(rad(10), rad(20) * wave(c.t, 2), 0),
+			}
+		end },
+		{ "Backflip", "Moves", function(c)
+			local p = ease(c.t / 0.7)
+			local tuck = sin(p * math.pi)
+			return {
+				root = P(0, tuck * 1.5, 0) * A(p * math.pi * 2, 0, 0),
+				rHip = A(rad(80) * tuck, 0, 0), lHip = A(rad(80) * tuck, 0, 0),
+				rKnee = A(-rad(100) * tuck, 0, 0), lKnee = A(-rad(100) * tuck, 0, 0),
+				rShoulder = A(rad(60) * tuck, 0, rad(20)), lShoulder = A(rad(60) * tuck, 0, rad(-20)),
+			}
+		end, false, 0.7 },
+		{ "Front Flip", "Moves", function(c)
+			local p = ease(c.t / 0.7)
+			local tuck = sin(p * math.pi)
+			return {
+				root = P(0, tuck * 1.5, 0) * A(-p * math.pi * 2, 0, 0),
+				rHip = A(rad(80) * tuck, 0, 0), lHip = A(rad(80) * tuck, 0, 0),
+				rKnee = A(-rad(100) * tuck, 0, 0), lKnee = A(-rad(100) * tuck, 0, 0),
+				rShoulder = A(rad(60) * tuck, 0, rad(20)), lShoulder = A(rad(60) * tuck, 0, rad(-20)),
+			}
+		end, false, 0.7 },
+		{ "Cartwheel", "Moves", function(c)
+			local p = ease(c.t / 0.9)
+			return {
+				root = P(0, sin(p * math.pi) * 1.2, 0) * A(0, 0, p * math.pi * 2),
+				rShoulder = A(0, 0, rad(160)), lShoulder = A(0, 0, rad(-160)),
+				rHip = A(0, 0, rad(35)), lHip = A(0, 0, rad(-35)),
+			}
+		end, false, 0.9 },
+		{ "Spin Kick", "Moves", function(c)
+			local p = ease(c.t / 0.6)
+			return {
+				root = P(0, sin(p * math.pi) * 0.8, 0) * A(0, p * math.pi * 2, 0),
+				rHip = A(0, 0, rad(80) * sin(p * math.pi)), rShoulder = A(0, 0, rad(60)), lShoulder = A(0, 0, rad(-60)),
+			}
+		end, false, 0.6 },
+
+		-- HIDDEN: used by the menu's tricks (not shown as buttons) --------------------
+		{ "Crouch", "Hidden", function()
+			return {
+				root = P(0, -0.9, 0), rHip = A(rad(70), 0, 0), lHip = A(rad(70), 0, 0),
+				rKnee = A(rad(-110), 0, 0), lKnee = A(rad(-110), 0, 0),
+				waist = A(rad(-25), 0, 0), rShoulder = A(rad(-30), 0, rad(10)), lShoulder = A(rad(-30), 0, rad(-10)),
+			}
+		end },
+		{ "Slide", "Hidden", function()
+			return {
+				root = P(0, -1.4, 0) * A(rad(35), 0, 0),
+				rHip = A(rad(60), 0, 0), rKnee = A(rad(-5), 0, 0),
+				lHip = A(rad(10), 0, 0), lKnee = A(rad(-80), 0, 0),
+				rShoulder = A(rad(-20), 0, rad(35)), lShoulder = A(rad(-20), 0, rad(-35)), neck = A(rad(-15), 0, 0),
+			}
+		end, false, 0.75 },
+		{ "Sword Swing", "Hidden", function(c)
+			local p = ease(c.t / 0.35)
+			return {
+				rShoulder = A(rad(150) - rad(110) * p, 0, rad(30) - rad(55) * p),
+				rElbow = A(rad(30) * (1 - p), 0, 0),
+				waist = A(0, rad(25) - rad(50) * p, 0),
+			}
+		end, true, 0.4 },
+
+		-- WALK STYLES: arms and body only, your legs keep walking ---------------------
+		{ "Walk: Zombie", "Walk", function(c)
+			return {
+				rShoulder = A(rad(90) + wave(c.t, 3) * 0.08, 0, 0), lShoulder = A(rad(90) + wave(c.t, 3, 1) * 0.08, 0, 0),
+				neck = A(rad(-12), 0, rad(15) * wave(c.t, 1.5)),
+			}
+		end, true },
+		{ "Walk: Ninja", "Walk", function()
+			return {
+				rShoulder = A(rad(-75), 0, rad(12)), lShoulder = A(rad(-75), 0, rad(-12)),
+				waist = A(rad(-28), 0, 0), neck = A(rad(22), 0, 0),
+			}
+		end, true },
+		{ "Walk: Proud", "Walk", function(c)
+			local s = wave(c.t, 7)
+			return {
+				rShoulder = A(rad(45) * s, 0, rad(18)), lShoulder = A(-rad(45) * s, 0, rad(-18)),
+				waist = A(rad(10), rad(8) * s, 0), neck = A(rad(14), 0, 0),
+			}
+		end, true },
+		{ "Walk: Sneaky", "Walk", function(c)
+			return {
+				root = P(0, -0.5, 0),
+				rShoulder = A(rad(70), 0, rad(-10)), rElbow = A(rad(80), 0, 0),
+				lShoulder = A(rad(70), 0, rad(10)), lElbow = A(rad(80), 0, 0),
+				waist = A(rad(-20), 0, 0), neck = A(rad(15), rad(25) * wave(c.t, 1.3), 0),
+			}
+		end, true },
+		{ "Walk: Robot", "Walk", function(c)
+			local s = (wave(c.t, 6) > 0) and 1 or -1
+			return {
+				rShoulder = A(rad(35) * s, 0, 0), rElbow = A(rad(90), 0, 0),
+				lShoulder = A(-rad(35) * s, 0, 0), lElbow = A(rad(90), 0, 0),
+				neck = A(0, rad(10) * s, 0),
+			}
+		end, true },
+		{ "Walk: T-Pose", "Walk", function()
+			return { rShoulder = A(0, 0, rad(90)), lShoulder = A(0, 0, rad(-90)) }
+		end, true },
+		{ "Walk: Hands Up", "Walk", function(c)
+			return {
+				rShoulder = A(rad(170), 0, rad(15) + rad(10) * wave(c.t, 8)), lShoulder = A(rad(170), 0, rad(-15) - rad(10) * wave(c.t, 8, 1)),
+			}
+		end, true },
+		{ "Walk: Airplane", "Walk", function(c)
+			return {
+				rShoulder = A(0, 0, rad(90)), lShoulder = A(0, 0, rad(-90)),
+				waist = A(rad(-15), 0, rad(18) * wave(c.t, 1.5)), root = A(0, 0, rad(8) * wave(c.t, 1.5)),
+			}
+		end, true },
+		{ "Walk: Penguin", "Walk", function(c)
+			return {
+				rShoulder = A(rad(-10), 0, rad(22) + wave(c.t, 12) * rad(8)), lShoulder = A(rad(-10), 0, rad(-22) - wave(c.t, 12) * rad(8)),
+				root = A(0, 0, rad(10) * wave(c.t, 6)),
+			}
+		end, true },
+	}
+
+	Extra.EMOTES, Extra.EMOTE_BY_NAME, Extra.EMOTE_CATEGORIES = {}, {}, {}
+	for _, e in ipairs(EMOTES) do
+		local emote = { name = e[1], category = e[2], pose = e[3], partial = e[4] == true, duration = e[5] }
+		table.insert(Extra.EMOTES, emote)
+		Extra.EMOTE_BY_NAME[emote.name] = emote
+		local list = Extra.EMOTE_CATEGORIES[emote.category]
+		if not list then
+			list = {}
+			Extra.EMOTE_CATEGORIES[emote.category] = list
+		end
+		table.insert(list, emote.name)
+	end
+
+	-- joints for both body types
+	local R15 = {
+		root = "Root", waist = "Waist", neck = "Neck",
+		rShoulder = "RightShoulder", lShoulder = "LeftShoulder", rElbow = "RightElbow", lElbow = "LeftElbow",
+		rHip = "RightHip", lHip = "LeftHip", rKnee = "RightKnee", lKnee = "LeftKnee",
+	}
+	local R6 = {
+		root = "RootJoint", neck = "Neck",
+		rShoulder = "Right Shoulder", lShoulder = "Left Shoulder", rHip = "Right Hip", lHip = "Left Hip",
+	}
+	local rigCache = setmetatable({}, { __mode = "k" })
+	local function rigOf(char)
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not hum then
+			return nil
+		end
+		local rig = rigCache[char]
+		if rig and rig.ok then
+			for _, m in pairs(rig.motors) do
+				if not m.Parent then
+					rig = nil
+					break
+				end
+			end
+		end
+		if not rig or not rig.ok then
+			local r6 = hum.RigType == Enum.HumanoidRigType.R6
+			local names = r6 and R6 or R15
+			local byName = {}
+			for _, obj in ipairs(char:GetDescendants()) do
+				if obj:IsA("Motor6D") then
+					byName[obj.Name] = obj
+				end
+			end
+			local motors = {}
+			for key, motorName in pairs(names) do
+				motors[key] = byName[motorName]
+			end
+			rig = { motors = motors, r6 = r6, ok = motors.root ~= nil }
+			rigCache[char] = rig
+		end
+		rig.hum = hum
+		return rig
+	end
+	Extra.rigOf = rigOf
+
+	local function hipHeight(char, rig)
+		local root = char:FindFirstChild("HumanoidRootPart")
+		if rig.r6 or not root then
+			return 3
+		end
+		return root.Size.Y / 2 + rig.hum.HipHeight
+	end
+
+	-- playing[char] = { emote, t, weight, stopping, touched }
+	local playing = {}
+	Extra.emotePlaying = playing
+
+	function Extra.playEmoteOn(char, name, speed)
+		local emote = Extra.EMOTE_BY_NAME[name]
+		if not char or not emote then
+			return
+		end
+		local cur = playing[char]
+		if cur and cur.emote == emote and not cur.stopping then
+			cur.speed = speed or cur.speed
+			return
+		end
+		playing[char] = { emote = emote, t = 0, weight = cur and cur.weight * 0.5 or 0, speed = speed or 1, touched = cur and cur.touched or {} }
+	end
+	function Extra.stopEmoteOn(char)
+		local cur = char and playing[char]
+		if cur then
+			cur.stopping = true
+		end
+	end
+	function Extra.emoteOn(char)
+		local cur = char and playing[char]
+		return cur and not cur.stopping and cur.emote.name or nil
+	end
+
+	RunService.Stepped:Connect(function(_, dt)
+		for char, cur in pairs(playing) do
+			local rig = char.Parent and rigOf(char)
+			if not rig or not rig.ok then
+				playing[char] = nil
+			else
+				cur.t += dt * cur.speed
+				if cur.emote.duration and cur.t >= cur.emote.duration then
+					cur.stopping = true
+				end
+				if cur.stopping then
+					cur.weight -= dt * 5
+				else
+					cur.weight = math.min(1, cur.weight + dt * 5)
+				end
+				if cur.weight <= 0 then
+					-- hand the joints back to the normal animations
+					for motor in pairs(cur.touched) do
+						if motor.Parent then
+							motor.Transform = CFrame.identity
+						end
+					end
+					playing[char] = nil
+				else
+					local ok, pose = pcall(cur.emote.pose, { t = cur.t, h = hipHeight(char, rig), r6 = rig.r6 })
+					if ok and type(pose) == "table" then
+						for joint, target in pairs(pose) do
+							local motor = rig.motors[joint]
+							if motor and motor.Parent then
+								local rot = motor.C0.Rotation
+								local want = rot:Inverse() * target * rot
+								motor.Transform = cur.weight >= 1 and want or motor.Transform:Lerp(want, cur.weight)
+								cur.touched[motor] = true
+							end
+						end
+					end
+				end
+			end
+		end
+	end)
+
+	-- YOUR emotes
+	Extra.lastEmote = nil
+	function Extra.playEmote(name)
+		local char = player.Character
+		if not char then
+			return
+		end
+		if not rigOf(char) or not rigOf(char).ok then
+			notify("Emotes", "Your character doesn't have the joints for emotes.", 3)
+			return
+		end
+		Extra.lastEmote = name
+		Extra.playEmoteOn(char, name, State.EmoteSpeed)
+		if Extra.refreshEmoteLabel then
+			Extra.refreshEmoteLabel()
+		end
+	end
+	function Extra.stopEmote()
+		Extra.stopEmoteOn(player.Character)
+		if Extra.refreshEmoteLabel then
+			task.defer(Extra.refreshEmoteLabel)
+		end
+	end
+	function Extra.toggleEmote()
+		if Extra.emoteOn(player.Character) then
+			Extra.stopEmote()
+		else
+			Extra.playEmote(Extra.lastEmote or "Floss")
+		end
+	end
+	Extra.EMOTE_TABS = { "Goofy", "Dances", "Poses", "Moves" }
+	Extra.SHOWN_EMOTES = {}
+	for _, cat in ipairs(Extra.EMOTE_TABS) do
+		for _, name in ipairs(Extra.EMOTE_CATEGORIES[cat] or {}) do
+			table.insert(Extra.SHOWN_EMOTES, name)
+		end
+	end
+	Extra.PARTY_EMOTES = {
+		"Random", "Floss", "Robot", "Disco Point", "Hype", "Jumping Jacks", "Air Guitar", "Pony Ride",
+		"Head Bang", "Chicken Dance", "Helicopter", "Zombie", "T-Pose", "Worm", "Headspin", "Penguin",
+	}
+	Extra.WALK_STYLES = { "Normal" }
+	for _, name in ipairs(Extra.EMOTE_CATEGORIES.Walk or {}) do
+		table.insert(Extra.WALK_STYLES, (string.gsub(name, "^Walk: ", "")))
+	end
+
+	function Extra.randomEmote()
+		local list = Extra.SHOWN_EMOTES
+		local pick = Extra.EMOTE_BY_NAME[list[rng:NextInteger(1, #list)]]
+		Extra.playEmote(pick.name)
+		notify("Emotes", pick.name .. "!", 1.5)
+	end
+
+	-- walk styles: a pose for your arms while you walk
+	RunService.Heartbeat:Connect(function()
+		local char, hum = player.Character, getHumanoid()
+		if not char or not hum then
+			return
+		end
+		local want = State.WalkStyle ~= "Normal" and ("Walk: " .. State.WalkStyle) or nil
+		local now = Extra.emoteOn(char)
+		local nowWalk = now and string.sub(now, 1, 6) == "Walk: "
+		local moving = hum.MoveDirection.Magnitude > 0.1 and not State.Swarm
+		if want and moving and (not now or (nowWalk and now ~= want)) then
+			Extra.playEmoteOn(char, want, 1)
+		elseif nowWalk and (not want or not moving) then
+			Extra.stopEmoteOn(char)
+		end
+	end)
+
+	-- stop full-body emotes when you start walking (if that setting is on)
+	RunService.Heartbeat:Connect(function()
+		local char, hum = player.Character, getHumanoid()
+		local cur = char and playing[char]
+		local menuPose = cur and (cur.emote.category == "Hidden" or cur.emote.category == "Walk" or cur.emote.name == "Bee Buzz")
+		if cur and not cur.stopping and State.EmoteStopOnMove and not cur.emote.partial and not cur.emote.duration
+			and hum and hum.MoveDirection.Magnitude > 0.1 and not menuPose then
+			Extra.stopEmote()
+		end
+		if cur and not menuPose and cur.speed ~= State.EmoteSpeed then
+			cur.speed = State.EmoteSpeed
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v8: COSTUMES (wings that really flap)
+---------------------------------------------------------------------------
+do
+	local YELLOW, BLACK = Color3.fromRGB(255, 205, 40), Color3.fromRGB(25, 25, 25)
+	local WING = Color3.fromRGB(210, 240, 255)
+
+	-- pieces: { bodyPart (R15, R6), size, offset, color, shape, extra }
+	--   shape: "Block", "Ball", "Oval" (stretched ball), "Cyl"
+	--   extra.wing = side (1 right, -1 left): the piece flaps around its inner edge
+	local COSTUMES = {
+		Bee = {
+			flapSpeed = 55, flapAmount = 35,
+			{ { "UpperTorso", "Torso" }, Vector3.new(2.15, 1.75, 1.15), CFrame.new(0, 0, 0), YELLOW, "Block", { trans = 0.05 } },
+			{ { "UpperTorso", "Torso" }, Vector3.new(2.2, 0.32, 1.2), CFrame.new(0, 0.25, 0), BLACK, "Block" },
+			{ { "UpperTorso", "Torso" }, Vector3.new(2.2, 0.32, 1.2), CFrame.new(0, -0.45, 0), BLACK, "Block" },
+			{ { "LowerTorso", "Torso" }, Vector3.new(1.3, 1.3, 1.6), CFrame.new(0, -0.4, 0.75), YELLOW, "Oval" },
+			{ { "LowerTorso", "Torso" }, Vector3.new(1.36, 0.25, 1.66), CFrame.new(0, -0.4, 0.75), BLACK, "Oval" },
+			{ { "LowerTorso", "Torso" }, Vector3.new(0.25, 0.25, 0.7), CFrame.new(0, -0.45, 1.65), BLACK, "Oval" },
+			{ { "Head", "Head" }, Vector3.new(0.08, 0.9, 0.08), CFrame.new(0.3, 0.9, -0.2) * CFrame.Angles(math.rad(-20), 0, math.rad(-20)), BLACK, "Block" },
+			{ { "Head", "Head" }, Vector3.new(0.08, 0.9, 0.08), CFrame.new(-0.3, 0.9, -0.2) * CFrame.Angles(math.rad(-20), 0, math.rad(20)), BLACK, "Block" },
+			{ { "Head", "Head" }, Vector3.new(0.25, 0.25, 0.25), CFrame.new(0.45, 1.3, -0.35), BLACK, "Ball" },
+			{ { "Head", "Head" }, Vector3.new(0.25, 0.25, 0.25), CFrame.new(-0.45, 1.3, -0.35), BLACK, "Ball" },
+			{ { "UpperTorso", "Torso" }, Vector3.new(2.4, 1.5, 0.05), CFrame.new(0.25, 0.45, 0.65), WING, "Oval", { wing = 1, trans = 0.35, mat = "Glass" } },
+			{ { "UpperTorso", "Torso" }, Vector3.new(2.4, 1.5, 0.05), CFrame.new(-0.25, 0.45, 0.65), WING, "Oval", { wing = -1, trans = 0.35, mat = "Glass" } },
+			{ { "UpperTorso", "Torso" }, Vector3.new(1.6, 1, 0.05), CFrame.new(0.25, -0.2, 0.65), WING, "Oval", { wing = 1, trans = 0.45, mat = "Glass", lag = 0.6 } },
+			{ { "UpperTorso", "Torso" }, Vector3.new(1.6, 1, 0.05), CFrame.new(-0.25, -0.2, 0.65), WING, "Oval", { wing = -1, trans = 0.45, mat = "Glass", lag = 0.6 } },
+		},
+		Butterfly = {
+			flapSpeed = 7, flapAmount = 55,
+			{ { "UpperTorso", "Torso" }, Vector3.new(3.4, 2.6, 0.05), CFrame.new(0.2, 0.5, 0.65), Color3.fromRGB(255, 140, 40), "Oval", { wing = 1, trans = 0.1, neon = true } },
+			{ { "UpperTorso", "Torso" }, Vector3.new(3.4, 2.6, 0.05), CFrame.new(-0.2, 0.5, 0.65), Color3.fromRGB(255, 140, 40), "Oval", { wing = -1, trans = 0.1, neon = true } },
+			{ { "UpperTorso", "Torso" }, Vector3.new(2.2, 1.8, 0.05), CFrame.new(0.2, -0.6, 0.66), Color3.fromRGB(120, 60, 255), "Oval", { wing = 1, trans = 0.1, neon = true, lag = 0.3 } },
+			{ { "UpperTorso", "Torso" }, Vector3.new(2.2, 1.8, 0.05), CFrame.new(-0.2, -0.6, 0.66), Color3.fromRGB(120, 60, 255), "Oval", { wing = -1, trans = 0.1, neon = true, lag = 0.3 } },
+			{ { "Head", "Head" }, Vector3.new(0.06, 1, 0.06), CFrame.new(0.25, 0.95, -0.1) * CFrame.Angles(0, 0, math.rad(-25)), BLACK, "Block" },
+			{ { "Head", "Head" }, Vector3.new(0.06, 1, 0.06), CFrame.new(-0.25, 0.95, -0.1) * CFrame.Angles(0, 0, math.rad(25)), BLACK, "Block" },
+		},
+		Dragon = {
+			flapSpeed = 4, flapAmount = 40,
+			{ { "UpperTorso", "Torso" }, Vector3.new(5, 3, 0.08), CFrame.new(0.3, 0.6, 0.65), Color3.fromRGB(90, 10, 15), "Oval", { wing = 1, trans = 0.05 } },
+			{ { "UpperTorso", "Torso" }, Vector3.new(5, 3, 0.08), CFrame.new(-0.3, 0.6, 0.65), Color3.fromRGB(90, 10, 15), "Oval", { wing = -1, trans = 0.05 } },
+			{ { "Head", "Head" }, Vector3.new(0.3, 0.8, 0.3), CFrame.new(0.4, 0.7, 0.1) * CFrame.Angles(math.rad(25), 0, math.rad(-25)), Color3.fromRGB(40, 40, 40), "Block" },
+			{ { "Head", "Head" }, Vector3.new(0.3, 0.8, 0.3), CFrame.new(-0.4, 0.7, 0.1) * CFrame.Angles(math.rad(25), 0, math.rad(25)), Color3.fromRGB(40, 40, 40), "Block" },
+			{ { "LowerTorso", "Torso" }, Vector3.new(0.5, 0.5, 4), CFrame.new(0, -0.5, 2.3) * CFrame.Angles(math.rad(20), 0, 0), Color3.fromRGB(90, 10, 15), "Oval" },
+		},
+		Fairy = {
+			flapSpeed = 18, flapAmount = 30, sparkle = Color3.fromRGB(255, 170, 240),
+			{ { "UpperTorso", "Torso" }, Vector3.new(2.2, 2.6, 0.05), CFrame.new(0.2, 0.6, 0.65) * CFrame.Angles(0, 0, math.rad(-20)), Color3.fromRGB(255, 190, 245), "Oval", { wing = 1, trans = 0.4, neon = true } },
+			{ { "UpperTorso", "Torso" }, Vector3.new(2.2, 2.6, 0.05), CFrame.new(-0.2, 0.6, 0.65) * CFrame.Angles(0, 0, math.rad(20)), Color3.fromRGB(255, 190, 245), "Oval", { wing = -1, trans = 0.4, neon = true } },
+			{ { "Head", "Head" }, Vector3.new(1.2, 0.12, 1.2), CFrame.new(0, 1.05, 0), Color3.fromRGB(255, 240, 150), "Cyl", { trans = 0.2, neon = true } },
+		},
+		Bat = {
+			flapSpeed = 14, flapAmount = 45,
+			{ { "UpperTorso", "Torso" }, Vector3.new(3.2, 1.8, 0.06), CFrame.new(0.25, 0.4, 0.65), Color3.fromRGB(30, 25, 35), "Oval", { wing = 1 } },
+			{ { "UpperTorso", "Torso" }, Vector3.new(3.2, 1.8, 0.06), CFrame.new(-0.25, 0.4, 0.65), Color3.fromRGB(30, 25, 35), "Oval", { wing = -1 } },
+			{ { "Head", "Head" }, Vector3.new(0.35, 0.6, 0.15), CFrame.new(0.35, 0.75, 0) * CFrame.Angles(0, 0, math.rad(-15)), Color3.fromRGB(30, 25, 35), "Block" },
+			{ { "Head", "Head" }, Vector3.new(0.35, 0.6, 0.15), CFrame.new(-0.35, 0.75, 0) * CFrame.Angles(0, 0, math.rad(15)), Color3.fromRGB(30, 25, 35), "Block" },
+		},
+	}
+	Extra.COSTUME_NAMES = { "None", "Bee", "Butterfly", "Dragon", "Fairy", "Bat" }
+	Extra.COSTUMES = COSTUMES
+
+	-- worn[char] = { name, pieces = { {part, weld, base, wing, lag} } }
+	local worn = {}
+
+	local function takeOff(char)
+		local w = worn[char]
+		if w then
+			for _, piece in ipairs(w.pieces) do
+				piece.part:Destroy()
+			end
+			worn[char] = nil
+		end
+	end
+
+	local function putOn(char, name)
+		takeOff(char)
+		local costume = COSTUMES[name]
+		if not costume then
+			return
+		end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local r6 = hum and hum.RigType == Enum.HumanoidRigType.R6
+		local entry = { name = name, pieces = {} }
+		for _, def in ipairs(costume) do
+			local body = char:FindFirstChild(r6 and def[1][2] or def[1][1]) or char:FindFirstChild(def[1][2])
+			if body and body:IsA("BasePart") then
+				local extra = def[6] or {}
+				local shape = def[5]
+				local part = create("Part", {
+					Name = "ChinsCostume",
+					Size = def[2],
+					Color = def[4],
+					Material = extra.neon and Enum.Material.Neon or (extra.mat == "Glass" and Enum.Material.Glass or Enum.Material.SmoothPlastic),
+					Transparency = extra.trans or 0,
+					Shape = shape == "Ball" and Enum.PartType.Ball or (shape == "Cyl" and Enum.PartType.Cylinder or Enum.PartType.Block),
+					Massless = true,
+					Anchored = false,
+					CanCollide = false,
+					CanQuery = false,
+					CanTouch = false,
+					CastShadow = false,
+					Parent = fxFolder,
+				})
+				if shape == "Oval" then
+					create("SpecialMesh", { MeshType = Enum.MeshType.Sphere, Parent = part })
+				elseif shape == "Cyl" then
+					-- cylinders lie along X, stand it up as a flat ring shape
+					part.Size = Vector3.new(def[2].Y, def[2].X, def[2].Z)
+				end
+				local base = def[3]
+				if shape == "Cyl" then
+					base = base * CFrame.Angles(0, 0, math.pi / 2)
+				end
+				local weld = create("Weld", { Part0 = body, Part1 = part, C0 = base, Parent = part })
+				if extra.wing then
+					-- hinge on the inner edge so the wing swings out from your back
+					weld.C1 = CFrame.new(-extra.wing * def[2].X / 2, 0, 0)
+				end
+				table.insert(entry.pieces, { part = part, weld = weld, base = base, wing = extra.wing, lag = extra.lag or 0 })
+			end
+		end
+		if costume.sparkle then
+			local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+			if torso then
+				local holder = create("Part", {
+					Name = "ChinsCostume", Size = Vector3.one * 0.2, Transparency = 1, Massless = true,
+					CanCollide = false, CanQuery = false, CanTouch = false, Parent = fxFolder,
+				})
+				create("Weld", { Part0 = torso, Part1 = holder, C0 = CFrame.new(0, 0, 0.8), Parent = holder })
+				create("ParticleEmitter", {
+					Texture = "rbxasset://textures/particles/sparkles_main.dds",
+					Color = ColorSequence.new(costume.sparkle),
+					LightEmission = 1,
+					Rate = 18,
+					Lifetime = NumberRange.new(0.6, 1.2),
+					Speed = NumberRange.new(0.5, 2),
+					SpreadAngle = Vector2.new(180, 180),
+					Size = NumberSequence.new(0.3, 0),
+					Parent = holder,
+				})
+				table.insert(entry.pieces, { part = holder, weld = nil, base = nil, lag = 0 })
+			end
+		end
+		worn[char] = entry
+	end
+
+	function Extra.wearCostume(char, name)
+		if not char then
+			return
+		end
+		local cur = worn[char]
+		if name == nil or name == "None" or name == "" then
+			takeOff(char)
+		elseif not cur or cur.name ~= name then
+			putOn(char, name)
+		end
+	end
+	function Extra.costumeOn(char)
+		return worn[char] and worn[char].name or nil
+	end
+
+	-- flap the wings
+	RunService.Heartbeat:Connect(function()
+		local clock = os.clock()
+		local rebuild = {}
+		for char, w in pairs(worn) do
+			if not char.Parent then
+				rebuild[char] = false
+			elseif w.pieces[1] and not w.pieces[1].part.Parent then
+				rebuild[char] = w.name -- something deleted it: put it back on
+			else
+				local costume = COSTUMES[w.name]
+				local speed = costume.flapSpeed * State.WingSpeed
+				-- bees buzz faster while they swarm
+				if char == player.Character and State.Swarm then
+					speed *= 1.2
+				end
+				for _, piece in ipairs(w.pieces) do
+					if piece.wing and piece.weld then
+						local flap = math.sin(clock * speed - piece.lag) * math.rad(costume.flapAmount)
+						-- negative yaw on the right wing (positive on the left) sweeps it toward your back
+						piece.weld.C0 = piece.base * CFrame.Angles(0, -piece.wing * (math.rad(25) + flap), 0)
+					end
+				end
+			end
+		end
+		for char, name in pairs(rebuild) do
+			takeOff(char)
+			if name then
+				putOn(char, name)
+			end
+		end
+	end)
+
+	-- what YOU wear: the costume you picked, or the bee while you swarm
+	RunService.Heartbeat:Connect(function()
+		local char = player.Character
+		if not char or not char:FindFirstChild("HumanoidRootPart") then
+			return
+		end
+		local want = State.Costume
+		local beeTime = State.Swarm and State.SwarmBee
+		if beeTime then
+			want = "Bee"
+		end
+		if (want == "None" and Extra.costumeOn(char)) or (want ~= "None" and Extra.costumeOn(char) ~= want) then
+			Extra.wearCostume(char, want)
+		end
+		-- the buzzing pose while you swarm
+		local playingName = Extra.emoteOn(char)
+		if beeTime and playingName ~= "Bee Buzz" then
+			Extra.playEmoteOn(char, "Bee Buzz", 1)
+			Extra.beeEmote = true
+		elseif not beeTime and Extra.beeEmote then
+			Extra.beeEmote = false
+			if playingName == "Bee Buzz" then
+				Extra.stopEmoteOn(char)
+			end
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v8: SHARED BITS
+---------------------------------------------------------------------------
+do
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	-- a raycast that skips you and the menu's own effects (but can hit other players)
+	function Extra.castFromMouse(range)
+		local loc = UserInputService:GetMouseLocation()
+		local ray = camera:ViewportPointToRay(loc.X, loc.Y)
+		params.FilterDescendantsInstances = { player.Character, fxFolder }
+		return workspace:Raycast(ray.Origin, ray.Direction * (range or 1000), params), ray
+	end
+	function Extra.cast(origin, direction, ignore)
+		local list = { player.Character, fxFolder }
+		if ignore then
+			table.insert(list, ignore)
+		end
+		params.FilterDescendantsInstances = list
+		return workspace:Raycast(origin, direction, params)
+	end
+
+	function Extra.grounded(hum)
+		local st = hum:GetState()
+		return hum.FloorMaterial ~= Enum.Material.Air
+			and (st == Enum.HumanoidStateType.Running or st == Enum.HumanoidStateType.RunningNoPhysics
+				or st == Enum.HumanoidStateType.Landed)
+	end
+
+	function Extra.hudBox(name, position, size, anchor)
+		return create("Frame", {
+			Name = name,
+			AnchorPoint = anchor or Vector2.zero,
+			Position = position,
+			Size = size,
+			BackgroundTransparency = 0.15,
+			Visible = false,
+			Theme = { BackgroundColor3 = "Bg" },
+			Parent = gui,
+		}, { corner(8), stroke("Accent", 1, 0.45) })
+	end
+
+	-- simple flying bits for fireworks, confetti and paint drops
+	local bits = {}
+	function Extra.burstBits(pos, opts)
+		for _ = 1, opts.count or 20 do
+			local dir = Vector3.new(rand(-1, 1), rand(opts.up or -1, 1), rand(-1, 1))
+			if dir.Magnitude < 0.05 then
+				dir = Vector3.yAxis
+			end
+			local size = rand(opts.sizeMin or 0.2, opts.sizeMax or 0.5)
+			local colors = opts.colors
+			local part = fxPart({
+				Size = opts.flat and Vector3.new(size, 0.05, size * 0.6) or Vector3.one * size,
+				Shape = opts.flat and Enum.PartType.Block or Enum.PartType.Ball,
+				Color = colors and colors[rng:NextInteger(1, #colors)] or Color3.fromHSV(rng:NextNumber(), 0.8, 1),
+				Material = opts.material or Enum.Material.Neon,
+				CFrame = CFrame.new(pos),
+			})
+			table.insert(bits, {
+				part = part,
+				vel = dir.Unit * rand(opts.speedMin or 10, opts.speedMax or 30),
+				spin = Vector3.new(rand(-8, 8), rand(-8, 8), rand(-8, 8)),
+				gravity = opts.gravity or 40,
+				drag = opts.drag or 1.2,
+				life = rand(opts.lifeMin or 0.8, opts.lifeMax or 1.6),
+				t = 0,
+			})
+		end
+		if #bits > 600 then
+			for _ = 1, #bits - 600 do
+				table.remove(bits, 1).part:Destroy()
+			end
+		end
+	end
+	RunService.Heartbeat:Connect(function(dt)
+		for i = #bits, 1, -1 do
+			local b = bits[i]
+			b.t += dt
+			b.vel = b.vel * (1 - math.min(dt * b.drag, 0.5)) - Vector3.new(0, b.gravity * dt, 0)
+			local cf = b.part.CFrame
+			b.part.CFrame = (cf + b.vel * dt) * CFrame.Angles(b.spin.X * dt, b.spin.Y * dt, b.spin.Z * dt)
+			local left = b.life - b.t
+			if left < 0.4 then
+				b.part.Transparency = 1 - left / 0.4
+			end
+			if b.t >= b.life then
+				b.part:Destroy()
+				table.remove(bits, i)
+			end
+		end
+	end)
+
+	-- other players, nearest first
+	function Extra.othersByDistance(maxDistance)
+		local root = getRoot()
+		local list = {}
+		if not root then
+			return list
+		end
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local theirRoot = plr ~= player and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+			if theirRoot then
+				local d = (theirRoot.Position - root.Position).Magnitude
+				if not maxDistance or d <= maxDistance then
+					table.insert(list, { plr = plr, dist = d, root = theirRoot })
+				end
+			end
+		end
+		table.sort(list, function(a, b)
+			return a.dist < b.dist
+		end)
+		return list
+	end
+
+	-- weld a see-only-you part onto a body part
+	function Extra.attachPart(body, props, offset)
+		props.Massless = true
+		props.Anchored = false
+		props.CanCollide = false
+		props.CanQuery = false
+		props.CanTouch = false
+		props.CastShadow = false
+		props.Parent = fxFolder
+		local part = create("Part", props)
+		create("Weld", { Part0 = body, Part1 = part, C0 = offset, Parent = part })
+		return part
+	end
+end
+
+---------------------------------------------------------------------------
+-- v8: MOVEMENT TRICKS
+---------------------------------------------------------------------------
+do -- BUNNY HOP (fixed): the moment you land you jump again, and you keep (and build) your speed
+	local lastHop, hopSpeed, lastLand = 0, 0, 0
+	RunService.Heartbeat:Connect(function()
+		if not State.BunnyHop or State.Fly or State.Swarm then
+			hopSpeed = 0
+			return
+		end
+		local hum, root = getHumanoid(), getRoot()
+		if not hum or not root or hum.Health <= 0 or hum.Sit then
+			return
+		end
+		local moving = hum.MoveDirection.Magnitude > 0.1
+		if not moving then
+			hopSpeed = 0
+			return
+		end
+		local now = os.clock()
+		local dir = hum.MoveDirection.Unit
+		if Extra.grounded(hum) then
+			if now - lastLand > 0.6 then
+				hopSpeed = 0 -- you stopped hopping for a bit: start over
+			end
+			lastLand = now
+			if now - lastHop > 0.12 then
+				lastHop = now
+				-- the game's controls reset Humanoid.Jump every frame, so ask for the jump directly
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+				if State.HopBoost > 0 then
+					hopSpeed = math.min(math.max(hopSpeed, hum.WalkSpeed) + State.HopBoost, hum.WalkSpeed + State.HopBoost * 6)
+				end
+			end
+		elseif hopSpeed > 0 then
+			-- in the air: keep your speed going where you steer
+			local v = root.AssemblyLinearVelocity
+			local flat = Vector3.new(v.X, 0, v.Z)
+			if flat.Magnitude < hopSpeed then
+				root.AssemblyLinearVelocity = dir * hopSpeed + Vector3.new(0, v.Y, 0)
+			end
+		end
+	end)
+end
+
+do -- CHARGE JUMP: hold the key on the ground, let go to launch
+	local charging, startedAt = false, 0
+	local bar = Extra.hudBox("ChinsCharge", UDim2.new(0.5, 0, 1, -150), UDim2.fromOffset(220, 14), Vector2.new(0.5, 0))
+	local fill = create("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BorderSizePixel = 0,
+		Theme = { BackgroundColor3 = "Accent" },
+		Parent = bar,
+	}, { corner(8) })
+
+	local function amount()
+		return math.clamp((os.clock() - startedAt) / 1.2, 0.15, 1)
+	end
+	function Extra.startCharge()
+		local hum = getHumanoid()
+		if not State.ChargeJump or charging or not hum or not Extra.grounded(hum) then
+			return
+		end
+		charging, startedAt = true, os.clock()
+		bar.Visible = true
+		Extra.playEmoteOn(player.Character, "Crouch", 1)
+	end
+	function Extra.releaseCharge()
+		if not charging then
+			return
+		end
+		charging = false
+		bar.Visible = false
+		local char, root = player.Character, getRoot()
+		if char and Extra.emoteOn(char) == "Crouch" then
+			Extra.stopEmoteOn(char)
+		end
+		local hum = getHumanoid()
+		if not root or not hum then
+			return
+		end
+		local power = State.ChargeJumpPower * amount()
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		local v = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(v.X, power, v.Z) + hum.MoveDirection * power * 0.25
+		local feet = root.Position - Vector3.new(0, 3, 0)
+		flashAt(feet, T.AccentGlow, 8 * amount() + 3, 0.35)
+		Extra.burstBits(feet, { count = 14, up = 0, speedMin = 8, speedMax = 18, gravity = 30, colors = { Color3.fromRGB(200, 190, 170) }, material = Enum.Material.SmoothPlastic })
+		if amount() > 0.8 then
+			shake(0.25, 0.4)
+		end
+	end
+	RunService.RenderStepped:Connect(function()
+		if charging then
+			fill.Size = UDim2.fromScale(amount(), 1)
+			local root = getRoot()
+			if root and rng:NextNumber() < 0.3 then
+				flashAt(root.Position - Vector3.new(rand(-1, 1), 2.8, rand(-1, 1)), T.Accent, 1.2, 0.3)
+			end
+			if not State.ChargeJump then
+				Extra.releaseCharge()
+			end
+		end
+	end)
+end
+
+do -- FLIPS: a backflip (or a front flip with Shift)
+	local lastFlip = 0
+	function Extra.doFlip(front)
+		local hum, root, char = getHumanoid(), getRoot(), player.Character
+		if not State.Flips or not hum or not root or os.clock() - lastFlip < 0.75 or hum.Health <= 0 then
+			return
+		end
+		lastFlip = os.clock()
+		if Extra.grounded(hum) then
+			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
+		local v = root.AssemblyLinearVelocity
+		local look = root.CFrame.LookVector
+		root.AssemblyLinearVelocity = Vector3.new(v.X, math.max(v.Y, 0) + 42, v.Z) + (front and look * 12 or -look * 10)
+		Extra.playEmoteOn(char, front and "Front Flip" or "Backflip", 1)
+	end
+end
+
+do -- POWER SLIDE: slide along the ground
+	local slideUntil, slideDir, slideSpeed = 0, Vector3.zero, 0
+	function Extra.powerSlide()
+		local hum, root, char = getHumanoid(), getRoot(), player.Character
+		if not State.PowerSlide or not hum or not root or os.clock() < slideUntil + 0.25 then
+			return
+		end
+		if not Extra.grounded(hum) then
+			return
+		end
+		local dir = hum.MoveDirection.Magnitude > 0.1 and hum.MoveDirection.Unit or root.CFrame.LookVector * Vector3.new(1, 0, 1)
+		if dir.Magnitude < 0.1 then
+			return
+		end
+		slideDir = dir.Unit
+		slideSpeed = math.max(hum.WalkSpeed * 2.4, 40)
+		slideUntil = os.clock() + 0.75
+		Extra.playEmoteOn(char, "Slide", 1)
+	end
+	RunService.Heartbeat:Connect(function(dt)
+		local left = slideUntil - os.clock()
+		if left <= 0 then
+			return
+		end
+		local root = getRoot()
+		if not root then
+			return
+		end
+		local speed = slideSpeed * (0.45 + 0.55 * left / 0.75)
+		local v = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = slideDir * speed + Vector3.new(0, math.min(v.Y, 0), 0)
+		if rng:NextNumber() < dt * 30 then
+			Extra.burstBits(root.Position - Vector3.new(0, 2.8, 0) - slideDir, {
+				count = 2, up = 0.2, speedMin = 3, speedMax = 8, gravity = 20, lifeMin = 0.3, lifeMax = 0.6,
+				colors = { Color3.fromRGB(190, 180, 165), Color3.fromRGB(150, 140, 130) }, material = Enum.Material.SmoothPlastic,
+			})
+		end
+	end)
+end
+
+do -- WALL RUN: run sideways along walls while you're in the air
+	local running, side, normal, startedAt = false, 0, Vector3.zero, 0
+	local cooldownUntil = 0
+	RunService.Heartbeat:Connect(function()
+		local hum, root = getHumanoid(), getRoot()
+		if not State.WallRun or not hum or not root or State.Fly or State.Swarm then
+			running = false
+			return
+		end
+		local airborne = hum.FloorMaterial == Enum.Material.Air
+		if not airborne or hum.MoveDirection.Magnitude < 0.1 then
+			if running then
+				running = false
+			end
+			if not airborne then
+				cooldownUntil = 0
+			end
+			return
+		end
+		local right = root.CFrame.RightVector
+		local hit, hitSide
+		for _, s in ipairs({ 1, -1 }) do
+			local h = Extra.cast(root.Position, right * s * 2.6)
+			if h and math.abs(h.Normal.Y) < 0.35 then
+				hit, hitSide = h, s
+				break
+			end
+		end
+		if not hit or os.clock() < cooldownUntil then
+			running = false
+			return
+		end
+		if not running then
+			running, side, startedAt = true, hitSide, os.clock()
+		end
+		normal = hit.Normal
+		local along = normal:Cross(Vector3.yAxis)
+		if along:Dot(hum.MoveDirection) < 0 then
+			along = -along
+		end
+		local runTime = os.clock() - startedAt
+		if runTime > 1.8 then
+			running = false
+			cooldownUntil = os.clock() + 99 -- wait until you touch the ground again
+			return
+		end
+		local speed = math.max(hum.WalkSpeed * 1.4, 26)
+		root.AssemblyLinearVelocity = along * speed + Vector3.new(0, 4 - runTime * 6, 0) - normal * 2
+	end)
+	UserInputService.JumpRequest:Connect(function()
+		if running then
+			local root, hum = getRoot(), getHumanoid()
+			if root and hum then
+				running = false
+				cooldownUntil = os.clock() + 0.35
+				root.AssemblyLinearVelocity = normal * 38 + Vector3.new(0, 48, 0) + hum.MoveDirection * 10
+				flashAt(root.Position - normal * 1.2, T.AccentGlow, 3, 0.3)
+			end
+		end
+	end)
+	Extra.isWallRunning = function()
+		return running, side
+	end
+end
+
+do -- AUTO JUMP OBSTACLES: hop over small things in front of you
+	local last = 0
+	RunService.Heartbeat:Connect(function()
+		if not State.AutoJump or State.Fly or State.Swarm then
+			return
+		end
+		local hum, root = getHumanoid(), getRoot()
+		if not hum or not root or hum.MoveDirection.Magnitude < 0.1 or not Extra.grounded(hum) or os.clock() - last < 0.45 then
+			return
+		end
+		local dir = hum.MoveDirection.Unit * 3
+		local feetY = root.Position.Y - root.Size.Y / 2 - hum.HipHeight
+		if hum.RigType == Enum.HumanoidRigType.R6 then
+			feetY = root.Position.Y - 3
+		end
+		local low = Extra.cast(Vector3.new(root.Position.X, feetY + 0.7, root.Position.Z), dir)
+		if low and math.abs(low.Normal.Y) < 0.6 then
+			local high = Extra.cast(Vector3.new(root.Position.X, feetY + 6, root.Position.Z), dir)
+			if not high then
+				last = os.clock()
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+			end
+		end
+	end)
+end
+
+do -- MOONWALK: walk forward while facing backward
+	local active = false
+	RunService.Heartbeat:Connect(function()
+		local hum, root = getHumanoid(), getRoot()
+		local want = State.Moonwalk and hum and root and not State.Fly and not State.Swarm and hum.MoveDirection.Magnitude > 0.1
+		if want then
+			active = true
+			hum.AutoRotate = false
+			local dir = hum.MoveDirection * Vector3.new(1, 0, 1)
+			if dir.Magnitude > 0.05 then
+				root.CFrame = CFrame.lookAt(root.Position, root.Position - dir)
+			end
+		elseif active then
+			active = false
+			if hum and not State.Spin then
+				hum.AutoRotate = true
+			end
+		end
+	end)
+end
+
+do -- LANDING SHAKE + CAMERA BOB + SPEED FOV
+	local wasAir, lastVy = false, 0
+	RunService.Heartbeat:Connect(function()
+		local hum, root = getHumanoid(), getRoot()
+		if not hum or not root then
+			return
+		end
+		local air = hum.FloorMaterial == Enum.Material.Air
+		if State.LandingShake and wasAir and not air and lastVy < -45 and not State.Fly then
+			local power = math.clamp(-lastVy / 160, 0.15, 0.8)
+			shake(0.3, power)
+			flashAt(root.Position - Vector3.new(0, 2.8, 0), Color3.fromRGB(220, 220, 220), 6 * power + 3, 0.35)
+		end
+		wasAir = air
+		lastVy = root.AssemblyLinearVelocity.Y
+	end)
+
+	local fovAdded, bobT = 0, 0
+	RunService:BindToRenderStep("ChinsCameraFeel", Enum.RenderPriority.Camera.Value + 3, function(dt)
+		local hum, root = getHumanoid(), getRoot()
+		-- speed FOV: widen the view the faster you go (added on top of your normal FOV)
+		local want = 0
+		if State.SpeedFOV and root and not State.Freecam then
+			local speed = root.AssemblyLinearVelocity.Magnitude
+			want = math.clamp((speed - 20) * 0.35, 0, 30)
+		end
+		local nextAdd = fovAdded + (want - fovAdded) * math.min(dt * 6, 1)
+		camera.FieldOfView = math.clamp(camera.FieldOfView - fovAdded + nextAdd, 1, 120)
+		fovAdded = nextAdd
+
+		if State.CameraBob and hum and root and not State.Freecam and Extra.grounded(hum) and hum.MoveDirection.Magnitude > 0.1 then
+			bobT += dt * (hum.WalkSpeed / 16) * 9
+			camera.CFrame = camera.CFrame * CFrame.new(math.cos(bobT / 2) * 0.05, math.abs(math.sin(bobT)) * 0.09, 0)
+				* CFrame.Angles(0, 0, math.sin(bobT / 2) * 0.006)
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v8: COMBAT PRACTICE
+---------------------------------------------------------------------------
+do -- AIM TRAINER: click the targets that pop up around you
+	local targets = {}
+	local hud = Extra.hudBox("ChinsAimTrainer", UDim2.new(0.5, 0, 0, 70), UDim2.fromOffset(330, 54), Vector2.new(0.5, 0))
+	local text = label({
+		RichText = true,
+		TextSize = 14,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		Parent = hud,
+	})
+	local stats = { hits = 0, misses = 0, shots = 0, reaction = 0 }
+	function Extra.resetAimTrainer()
+		stats.hits, stats.misses, stats.shots, stats.reaction = 0, 0, 0, 0
+	end
+	local function render()
+		local acc = stats.shots > 0 and math.floor(stats.hits / stats.shots * 100 + 0.5) or 0
+		local avg = stats.hits > 0 and math.floor(stats.reaction / stats.hits * 1000) or 0
+		text.Text = string.format(
+			'<font color="%s">AIM TRAINER</font>   HITS <b>%d</b>   MISSED <b>%d</b>\nACCURACY <b>%d%%</b>   AVG <b>%d ms</b>',
+			hex(T.Accent), stats.hits, stats.misses, acc, avg)
+	end
+	local function spawnTarget()
+		local root = getRoot()
+		if not root then
+			return
+		end
+		local look = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+		if look.Magnitude < 0.1 then
+			look = Vector3.new(0, 0, -1)
+		end
+		local yaw = rand(-55, 55)
+		local dir = (CFrame.Angles(0, math.rad(yaw), 0) * look.Unit)
+		local pos = root.Position + dir * rand(14, 34) + Vector3.new(0, rand(-1, 9), 0)
+		local size = State.AimTargetSize
+		local ball = fxPart({ Shape = Enum.PartType.Ball, Size = Vector3.one * size, Color = T.Accent, CFrame = CFrame.new(pos), Transparency = 0.05 })
+		local ring = fxPart({ Shape = Enum.PartType.Ball, Size = Vector3.one * size * 0.55, Color = Color3.new(1, 1, 1), CFrame = CFrame.new(pos) })
+		ball.Size = Vector3.one * 0.2
+		tween(ball, 0.15, { Size = Vector3.one * size })
+		table.insert(targets, { ball = ball, ring = ring, pos = pos, born = os.clock(), life = 3, size = size })
+	end
+	local function removeTarget(i)
+		local tg = table.remove(targets, i)
+		tg.ball:Destroy()
+		tg.ring:Destroy()
+	end
+	function Extra.clearAimTrainer()
+		for i = #targets, 1, -1 do
+			removeTarget(i)
+		end
+	end
+	function Extra.aimTrainerClick()
+		if not State.AimTrainer then
+			return false
+		end
+		local loc = UserInputService:GetMouseLocation()
+		local ray = camera:ViewportPointToRay(loc.X, loc.Y)
+		stats.shots += 1
+		for i, tg in ipairs(targets) do
+			local radius = tg.ball.Size.X / 2
+			local toCenter = tg.pos - ray.Origin
+			local along = toCenter:Dot(ray.Direction)
+			if along > 0 and (toCenter - ray.Direction * along).Magnitude <= radius * 1.1 then
+				stats.hits += 1
+				stats.reaction += os.clock() - tg.born
+				flashAt(tg.pos, Color3.new(1, 1, 1), tg.size * 2.2, 0.25)
+				Extra.burstBits(tg.pos, { count = 10, speedMin = 10, speedMax = 22, gravity = 25, colors = { T.Accent, T.AccentGlow } })
+				removeTarget(i)
+				spawnTarget()
+				render()
+				return true
+			end
+		end
+		render()
+		return true
+	end
+	RunService.Heartbeat:Connect(function()
+		hud.Visible = State.AimTrainer
+		if not State.AimTrainer then
+			if #targets > 0 then
+				Extra.clearAimTrainer()
+			end
+			return
+		end
+		while #targets < State.AimTargets do
+			spawnTarget()
+		end
+		local now = os.clock()
+		for i = #targets, 1, -1 do
+			local tg = targets[i]
+			local left = 1 - (now - tg.born) / tg.life
+			if left <= 0 then
+				stats.misses += 1
+				flashAt(tg.pos, Color3.fromRGB(80, 80, 80), tg.size, 0.2)
+				removeTarget(i)
+				render()
+			else
+				tg.ring.Size = Vector3.one * tg.size * 0.55 * left
+			end
+		end
+	end)
+	render()
+end
+
+do -- NEARBY PLAYERS: a list of who's closest to you
+	local box = Extra.hudBox("ChinsNearby", UDim2.new(0, 12, 0.5, -70), UDim2.fromOffset(210, 150))
+	local text = label({
+		RichText = true,
+		TextSize = 13,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Position = UDim2.fromOffset(10, 8),
+		Size = UDim2.new(1, -20, 1, -16),
+		Parent = box,
+	})
+	local timer = 0
+	RunService.Heartbeat:Connect(function(dt)
+		box.Visible = State.NearbyList
+		if not State.NearbyList then
+			return
+		end
+		timer += dt
+		if timer < 0.25 then
+			return
+		end
+		timer = 0
+		local lines = { '<font color="' .. hex(T.Accent) .. '"><b>NEARBY</b></font>' }
+		local list = Extra.othersByDistance()
+		for i = 1, math.min(#list, 7) do
+			local e = list[i]
+			local hum = e.plr.Character and e.plr.Character:FindFirstChildOfClass("Humanoid")
+			local hp = hum and math.floor(hum.Health + 0.5) or 0
+			local frac = hum and hum.MaxHealth > 0 and hum.Health / hum.MaxHealth or 0
+			local color = frac > 0.6 and "#6CFF8A" or (frac > 0.3 and "#FFD84A" or "#FF5A5A")
+			local name = Extra.richSafe(e.plr.DisplayName)
+			if #name > 14 then
+				name = string.sub(name, 1, 13) .. "."
+			end
+			local mark = e.plr == selectedTarget and ('<font color="' .. hex(T.Accent) .. '">> </font>') or ""
+			table.insert(lines, string.format('%s%s  <font color="%s">%dm</font>  <font color="%s">%d hp</font>',
+				mark, name, hex(T.SubText), math.floor(e.dist), color, hp))
+		end
+		if #list == 0 then
+			table.insert(lines, '<font color="' .. hex(T.Dim) .. '">nobody else here</font>')
+		end
+		text.Text = table.concat(lines, "\n")
+		box.Size = UDim2.fromOffset(220, 22 + #lines * 17)
+	end)
+end
+
+do -- DAMAGE DIRECTION: when you get hurt, a red mark points at the closest player
+	local lastHealth
+	local function showMark(worldPos)
+		local root = getRoot()
+		if not root then
+			return
+		end
+		local camCF = camera.CFrame
+		local rel = camCF:PointToObjectSpace(worldPos)
+		local angle = math.atan2(rel.X, -rel.Z) -- 0 = in front of you
+		local holder = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(260, 260),
+			BackgroundTransparency = 1,
+			Rotation = math.deg(angle),
+			Parent = gui,
+		})
+		local bar = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, 0),
+			Size = UDim2.fromOffset(70, 7),
+			BorderSizePixel = 0,
+			BackgroundColor3 = Color3.fromRGB(255, 40, 40),
+			Parent = holder,
+		}, { corner(4) })
+		tween(bar, 1.3, { BackgroundTransparency = 1 })
+		task.delay(1.35, function()
+			holder:Destroy()
+		end)
+	end
+	RunService.Heartbeat:Connect(function()
+		local hum = getHumanoid()
+		if not hum then
+			lastHealth = nil
+			return
+		end
+		local h = hum.Health
+		if State.DamageDirection and lastHealth and h < lastHealth - 0.5 and h > 0 then
+			local nearest = Extra.othersByDistance(120)[1]
+			if nearest then
+				showMark(nearest.root.Position)
+			end
+		end
+		lastHealth = h
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v8: VISUALS
+---------------------------------------------------------------------------
+do -- BIG HEADS: other players get giant heads (only you see it)
+	local changed = {} -- [head] = { size, collide }
+	local function restore(head)
+		local orig = changed[head]
+		if orig and head.Parent then
+			head.Size = orig.size
+			head.CanCollide = orig.collide
+		end
+		changed[head] = nil
+	end
+	function Extra.restoreHeads()
+		for head in pairs(changed) do
+			restore(head)
+		end
+	end
+	local timer = 0
+	RunService.Heartbeat:Connect(function(dt)
+		timer += dt
+		if timer < 0.3 then
+			return
+		end
+		timer = 0
+		for head in pairs(changed) do
+			if not head.Parent then
+				changed[head] = nil
+			end
+		end
+		if not State.BigHeads then
+			if next(changed) then
+				Extra.restoreHeads()
+			end
+			return
+		end
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local head = plr ~= player and plr.Character and plr.Character:FindFirstChild("Head")
+			if head and head:IsA("BasePart") then
+				if not changed[head] then
+					changed[head] = { size = head.Size, collide = head.CanCollide }
+				end
+				local want = changed[head].size * State.BigHeadSize
+				if (head.Size - want).Magnitude > 0.01 then
+					head.Size = want
+					head.CanCollide = false
+				end
+			end
+		end
+	end)
+end
+
+do -- SPEED LINES: streaks on the edge of your screen when you go fast
+	local holder = create("Frame", { Name = "ChinsSpeedLines", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = gui })
+	local acc = 0
+	RunService.RenderStepped:Connect(function(dt)
+		local root = getRoot()
+		if not State.SpeedLines or not root then
+			return
+		end
+		local speed = root.AssemblyLinearVelocity.Magnitude
+		if speed < 38 then
+			return
+		end
+		acc += dt * math.clamp((speed - 38) * 1.2, 0, 70)
+		while acc >= 1 do
+			acc -= 1
+			local angle = rand(0, math.pi * 2)
+			local r0 = rand(0.32, 0.42)
+			local line = create("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5 + math.cos(angle) * r0, 0.5 + math.sin(angle) * r0 * 1.4),
+				Size = UDim2.fromOffset(math.floor(rand(60, 140)), 2),
+				Rotation = math.deg(angle),
+				BorderSizePixel = 0,
+				BackgroundColor3 = Color3.new(1, 1, 1),
+				BackgroundTransparency = rand(0.35, 0.6),
+				Parent = holder,
+			})
+			local r1 = r0 + 0.25
+			tween(line, 0.3, {
+				Position = UDim2.fromScale(0.5 + math.cos(angle) * r1, 0.5 + math.sin(angle) * r1 * 1.4),
+				BackgroundTransparency = 1,
+			}).Completed:Connect(function()
+				line:Destroy()
+			end)
+		end
+	end)
+end
+
+do -- AFTERIMAGES: see-through copies of you trail behind
+	local timer = 0
+	RunService.Heartbeat:Connect(function(dt)
+		local char, root = player.Character, getRoot()
+		if not State.Afterimages or not char or not root then
+			return
+		end
+		timer += dt
+		if timer < 0.07 or root.AssemblyLinearVelocity.Magnitude < 8 then
+			return
+		end
+		timer = 0
+		local color = State.AfterimageRainbow and Color3.fromHSV(os.clock() * 0.4 % 1, 0.8, 1) or T.Accent
+		for _, part in ipairs(char:GetChildren()) do
+			if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" and part.Transparency < 1 then
+				local ghost
+				if part:IsA("MeshPart") then
+					local ok, copy = pcall(function()
+						local was = part.Archivable
+						part.Archivable = true
+						local c = part:Clone()
+						part.Archivable = was
+						return c
+					end)
+					if ok and copy then
+						copy:ClearAllChildren()
+						ghost = copy
+					end
+				end
+				if not ghost then
+					ghost = Instance.new("Part")
+					ghost.Size = part.Size
+				end
+				ghost.Anchored = true
+				ghost.CanCollide = false
+				ghost.CanQuery = false
+				ghost.CanTouch = false
+				ghost.CastShadow = false
+				ghost.Massless = true
+				ghost.Material = Enum.Material.Neon
+				ghost.Color = color
+				ghost.Transparency = 0.55
+				ghost.CFrame = part.CFrame
+				ghost.Name = "ChinsAfterimage"
+				if ghost:IsA("MeshPart") then
+					pcall(function()
+						ghost.TextureID = ""
+					end)
+				end
+				ghost.Parent = fxFolder
+				tween(ghost, 0.45, { Transparency = 1 }).Completed:Connect(function()
+					ghost:Destroy()
+				end)
+			end
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v8: TOYS (all only you see)
+---------------------------------------------------------------------------
+do -- PAINTBALL GUN
+	local splats = {}
+	local shots = {}
+	local PAINT = {
+		Red = Color3.fromRGB(235, 40, 50), Blue = Color3.fromRGB(40, 120, 255), Green = Color3.fromRGB(60, 220, 90),
+		Yellow = Color3.fromRGB(255, 220, 40), Pink = Color3.fromRGB(255, 100, 200), Purple = Color3.fromRGB(150, 70, 255),
+		Orange = Color3.fromRGB(255, 140, 30),
+	}
+	Extra.PAINT_COLORS = { "Rainbow", "Menu Color", "Red", "Blue", "Green", "Yellow", "Pink", "Purple", "Orange" }
+	local function paintColor()
+		local c = State.PaintColor
+		if c == "Rainbow" then
+			return Color3.fromHSV(rng:NextNumber(), 0.85, 1)
+		elseif c == "Menu Color" then
+			return T.Accent
+		end
+		return PAINT[c] or T.Accent
+	end
+	local function addSplat(pos, normal, color, size)
+		local perp = normal:Cross(Vector3.yAxis)
+		if perp.Magnitude < 0.1 then
+			perp = normal:Cross(Vector3.xAxis)
+		end
+		local cf = CFrame.fromMatrix(pos + normal * 0.03, normal, perp.Unit) * CFrame.Angles(rand(0, math.pi * 2), 0, 0)
+		local splat = fxPart({
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.05, size, size),
+			CFrame = cf,
+			Color = color,
+			Material = Enum.Material.SmoothPlastic,
+		})
+		table.insert(splats, splat)
+		if #splats > 250 then
+			table.remove(splats, 1):Destroy()
+		end
+	end
+	function Extra.clearPaint()
+		for _, s in ipairs(splats) do
+			s:Destroy()
+		end
+		table.clear(splats)
+	end
+	function Extra.shootPaint()
+		local head = player.Character and player.Character:FindFirstChild("Head")
+		if not head then
+			return
+		end
+		local target = mouseHit(600)
+		local from = head.Position
+		local dir = (target - from)
+		if dir.Magnitude < 0.1 then
+			return
+		end
+		local color = paintColor()
+		local ball = fxPart({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.6, Color = color, CFrame = CFrame.new(from) })
+		table.insert(shots, { part = ball, pos = from, vel = dir.Unit * 170, color = color, t = 0 })
+	end
+	RunService.Heartbeat:Connect(function(dt)
+		for i = #shots, 1, -1 do
+			local s = shots[i]
+			s.t += dt
+			s.vel -= Vector3.new(0, 30 * dt, 0)
+			local step = s.vel * dt
+			local hit = Extra.cast(s.pos, step)
+			if hit then
+				s.part:Destroy()
+				table.remove(shots, i)
+				local size = rand(1.6, 3.2)
+				addSplat(hit.Position, hit.Normal, s.color, size)
+				for _ = 1, 4 do
+					local off = Vector3.new(rand(-1, 1), rand(-1, 1), rand(-1, 1)) * size * 0.9
+					off -= hit.Normal * off:Dot(hit.Normal)
+					addSplat(hit.Position + off, hit.Normal, s.color, rand(0.3, 0.8))
+				end
+				Extra.burstBits(hit.Position + hit.Normal * 0.2, { count = 6, speedMin = 6, speedMax = 14, gravity = 50, colors = { s.color }, sizeMin = 0.15, sizeMax = 0.3 })
+			elseif s.t > 3 then
+				s.part:Destroy()
+				table.remove(shots, i)
+			else
+				s.pos += step
+				s.part.CFrame = CFrame.new(s.pos)
+			end
+		end
+	end)
+end
+
+do -- BUBBLE BLOWER: hold click to blow bubbles
+	local bubbles = {}
+	local timer = 0
+	RunService.Heartbeat:Connect(function(dt)
+		if State.Bubbles and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+			and not UserInputService:GetFocusedTextBox() and not Extra.mouseOverMenu() then
+			timer += dt
+			local head = player.Character and player.Character:FindFirstChild("Head")
+			if head and timer > 0.07 then
+				timer = 0
+				local size = rand(0.6, 1.8)
+				local look = camera.CFrame.LookVector
+				local b = fxPart({
+					Shape = Enum.PartType.Ball,
+					Size = Vector3.one * size,
+					Material = Enum.Material.ForceField,
+					Color = Color3.fromHSV(rng:NextNumber(), 0.35, 1),
+					Transparency = 0.1,
+					CFrame = CFrame.new(head.Position + look * 1.5),
+				})
+				table.insert(bubbles, {
+					part = b, pos = head.Position + look * 1.5, t = 0, life = rand(2.5, 5),
+					vel = look * rand(6, 14) + Vector3.new(rand(-2, 2), rand(1, 4), rand(-2, 2)), seed = rand(0, 10),
+				})
+				if #bubbles > 120 then
+					table.remove(bubbles, 1).part:Destroy()
+				end
+			end
+		end
+		for i = #bubbles, 1, -1 do
+			local b = bubbles[i]
+			b.t += dt
+			b.vel = b.vel * (1 - math.min(dt * 1.3, 0.5)) + Vector3.new(0, 1.2 * dt, 0)
+			b.pos += b.vel * dt + Vector3.new(math.sin(b.t * 3 + b.seed) * 0.02, 0, math.cos(b.t * 2.5 + b.seed) * 0.02)
+			b.part.CFrame = CFrame.new(b.pos)
+			if b.t >= b.life then
+				flashAt(b.pos, Color3.new(1, 1, 1), b.part.Size.X * 1.6, 0.15)
+				b.part:Destroy()
+				table.remove(bubbles, i)
+			end
+		end
+	end)
+end
+
+do -- LASER EYES: hold click
+	local beams = {}
+	local scorch = {}
+	local sparkTimer, scorchTimer = 0, 0
+	local function beam(i)
+		if not beams[i] or not beams[i].Parent then
+			beams[i] = fxPart({ Size = Vector3.new(0.18, 0.18, 1), Color = T.Accent })
+			create("PointLight", { Range = 6, Brightness = 3, Color = T.Accent, Parent = beams[i] })
+		end
+		return beams[i]
+	end
+	local function hide()
+		for _, b in ipairs(beams) do
+			b:Destroy()
+		end
+		table.clear(beams)
+	end
+	RunService.RenderStepped:Connect(function(dt)
+		local head = player.Character and player.Character:FindFirstChild("Head")
+		local firing = State.LaserEyes and head and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+			and not UserInputService:GetFocusedTextBox() and not Extra.mouseOverMenu()
+		if not firing then
+			if #beams > 0 then
+				hide()
+			end
+			return
+		end
+		local hit = Extra.castFromMouse(500)
+		local target = hit and hit.Position or mouseHit(500)
+		local pulse = 0.14 + math.sin(os.clock() * 40) * 0.04
+		for i, side in ipairs({ -0.22, 0.22 }) do
+			local eye = (head.CFrame * CFrame.new(side, 0.15, -0.55)).Position
+			local len = (target - eye).Magnitude
+			local b = beam(i)
+			b.Color = T.Accent
+			b.Size = Vector3.new(pulse, pulse, len)
+			b.CFrame = CFrame.lookAt(eye, target) * CFrame.new(0, 0, -len / 2)
+		end
+		sparkTimer += dt
+		if sparkTimer > 0.04 then
+			sparkTimer = 0
+			flashAt(target, T.AccentGlow, rand(1.5, 3), 0.15)
+			Extra.burstBits(target, { count = 2, speedMin = 8, speedMax = 20, gravity = 60, lifeMin = 0.2, lifeMax = 0.5, colors = { T.AccentGlow, Color3.fromRGB(255, 220, 120) }, sizeMin = 0.1, sizeMax = 0.2 })
+		end
+		scorchTimer += dt
+		if hit and scorchTimer > 0.06 then
+			scorchTimer = 0
+			local n = hit.Normal
+			local perp = n:Cross(Vector3.yAxis)
+			if perp.Magnitude < 0.1 then
+				perp = n:Cross(Vector3.xAxis)
+			end
+			local mark = fxPart({
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(0.04, 0.9, 0.9),
+				CFrame = CFrame.fromMatrix(hit.Position + n * 0.02, n, perp.Unit),
+				Color = Color3.fromRGB(25, 20, 20),
+				Material = Enum.Material.SmoothPlastic,
+				Transparency = 0.2,
+			})
+			table.insert(scorch, mark)
+			tween(mark, 6, { Transparency = 1 }).Completed:Connect(function()
+				mark:Destroy()
+				local idx = table.find(scorch, mark)
+				if idx then
+					table.remove(scorch, idx)
+				end
+			end)
+		end
+	end)
+end
+
+do -- FIREWORKS + CONFETTI
+	function Extra.fireworks(count)
+		local root = getRoot()
+		if not root then
+			return
+		end
+		local base = root.Position
+		for i = 1, count or 10 do
+			task.delay((i - 1) * rand(0.15, 0.35), function()
+				local start = base + Vector3.new(rand(-18, 18), -2, rand(-18, 18))
+				local apex = start + Vector3.new(rand(-4, 4), rand(35, 60), rand(-4, 4))
+				local color = Color3.fromHSV(rng:NextNumber(), 0.75, 1)
+				local rocket = fxPart({ Size = Vector3.new(0.4, 1.2, 0.4), Color = color, CFrame = CFrame.new(start) })
+				local a0 = create("Attachment", { Position = Vector3.new(0, -0.5, 0), Parent = rocket })
+				local a1 = create("Attachment", { Position = Vector3.new(0, 0.5, 0), Parent = rocket })
+				create("Trail", {
+					Attachment0 = a0, Attachment1 = a1, Lifetime = 0.5, LightEmission = 1,
+					Color = ColorSequence.new(color), Transparency = NumberSequence.new(0, 1), Parent = rocket,
+				})
+				local fly = rand(0.9, 1.3)
+				tween(rocket, fly, { CFrame = CFrame.new(apex) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out).Completed:Connect(function()
+					rocket:Destroy()
+					flashAt(apex, color, 14, 0.5)
+					local colors = { color, Color3.new(1, 1, 1), Color3.fromHSV(rng:NextNumber(), 0.7, 1) }
+					Extra.burstBits(apex, { count = 36, speedMin = 22, speedMax = 34, gravity = 12, drag = 1.6, lifeMin = 1.2, lifeMax = 2, colors = colors, sizeMin = 0.3, sizeMax = 0.55 })
+				end)
+			end)
+		end
+	end
+	function Extra.confetti()
+		local root = getRoot()
+		if not root then
+			return
+		end
+		Extra.burstBits(root.Position + Vector3.new(0, 2, 0), {
+			count = 90, up = 0.4, speedMin = 18, speedMax = 40, gravity = 18, drag = 2.2, lifeMin = 2, lifeMax = 3.5,
+			flat = true, material = Enum.Material.SmoothPlastic, sizeMin = 0.35, sizeMax = 0.6,
+		})
+		flashAt(root.Position, T.AccentGlow, 7, 0.3)
+	end
+end
+
+do -- RAINBOW ROAD: colored tiles under your feet
+	local lastPos
+	local hue = 0
+	RunService.Heartbeat:Connect(function()
+		local hum, root = getHumanoid(), getRoot()
+		if not State.RainbowRoad or not hum or not root then
+			lastPos = nil
+			return
+		end
+		local feet = root.Position - Vector3.new(0, (hum.RigType == Enum.HumanoidRigType.R6 and 3 or (root.Size.Y / 2 + hum.HipHeight)) + 0.05, 0)
+		if not lastPos then
+			lastPos = feet
+			return
+		end
+		local d = feet - lastPos
+		if d.Magnitude < 1.6 then
+			return
+		end
+		local flat = d * Vector3.new(1, 0, 1)
+		if flat.Magnitude < 0.1 then
+			lastPos = feet
+			return
+		end
+		hue = (hue + 0.035) % 1
+		local tile = fxPart({
+			Size = Vector3.new(3.4, 0.15, math.max(d.Magnitude, 1.7)),
+			CFrame = CFrame.lookAt(lastPos:Lerp(feet, 0.5), lastPos:Lerp(feet, 0.5) + flat),
+			Color = Color3.fromHSV(hue, 0.8, 1),
+			Transparency = 0.15,
+		})
+		lastPos = feet
+		task.delay(3, function()
+			tween(tile, 1.2, { Transparency = 1 }).Completed:Connect(function()
+				tile:Destroy()
+			end)
+		end)
+	end)
+end
+
+do -- GLOW SWORD: a glowing blade in your hand, click to swing
+	local parts = {}
+	local onChar
+	local function remove()
+		for _, p in ipairs(parts) do
+			p:Destroy()
+		end
+		table.clear(parts)
+		onChar = nil
+	end
+	function Extra.swingSword()
+		if State.GlowSword and player.Character then
+			Extra.playEmoteOn(player.Character, "Sword Swing", 1)
+		end
+	end
+	RunService.Heartbeat:Connect(function()
+		local char = player.Character
+		if not State.GlowSword or not char then
+			if #parts > 0 then
+				remove()
+			end
+			return
+		end
+		if onChar == char and parts[1] and parts[1].Parent then
+			parts[1].Color = T.Accent
+			return
+		end
+		remove()
+		local hand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+		if not hand then
+			return
+		end
+		local r6 = hand.Name == "Right Arm"
+		local grip = r6 and CFrame.new(0, -1, -0.1) or CFrame.new(0, -0.15, -0.1)
+		local blade = Extra.attachPart(hand, { Name = "ChinsSword", Size = Vector3.new(0.22, 0.22, 4.2), Color = T.Accent, Material = Enum.Material.Neon }, grip * CFrame.new(0, 0, -2.5))
+		local hilt = Extra.attachPart(hand, { Name = "ChinsSword", Size = Vector3.new(0.3, 0.3, 0.9), Color = Color3.fromRGB(35, 35, 40), Material = Enum.Material.Metal }, grip * CFrame.new(0, 0, -0.1))
+		local guard = Extra.attachPart(hand, { Name = "ChinsSword", Size = Vector3.new(1, 0.2, 0.2), Color = Color3.fromRGB(70, 70, 80), Material = Enum.Material.Metal }, grip * CFrame.new(0, 0, -0.5))
+		create("PointLight", { Range = 8, Brightness = 2, Color = T.Accent, Parent = blade })
+		local a0 = create("Attachment", { Position = Vector3.new(0, 0, 1.9), Parent = blade })
+		local a1 = create("Attachment", { Position = Vector3.new(0, 0, -2.1), Parent = blade })
+		create("Trail", {
+			Attachment0 = a0, Attachment1 = a1, Lifetime = 0.18, LightEmission = 1, FaceCamera = true,
+			Color = ColorSequence.new(T.AccentGlow), Transparency = NumberSequence.new(0.3, 1), Parent = blade,
+		})
+		parts = { blade, hilt, guard }
+		onChar = char
+	end)
+end
+
+do -- BOUNCY BALLS: real (but only-you) balls you can kick around
+	local balls = {}
+	function Extra.spawnBalls(n)
+		local root = getRoot()
+		if not root then
+			return
+		end
+		for _ = 1, n or 5 do
+			local size = rand(1.8, 3.2)
+			local ball = create("Part", {
+				Name = "ChinsBall",
+				Shape = Enum.PartType.Ball,
+				Size = Vector3.one * size,
+				Color = Color3.fromHSV(rng:NextNumber(), 0.75, 1),
+				Material = Enum.Material.SmoothPlastic,
+				CustomPhysicalProperties = PhysicalProperties.new(0.25, 0.3, 0.9, 1, 100),
+				CFrame = root.CFrame * CFrame.new(rand(-6, 6), rand(3, 7), rand(-12, -5)),
+				CanQuery = false,
+				Parent = fxFolder,
+			})
+			table.insert(balls, ball)
+		end
+		while #balls > 25 do
+			table.remove(balls, 1):Destroy()
+		end
+	end
+	function Extra.clearBalls()
+		for _, b in ipairs(balls) do
+			b:Destroy()
+		end
+		table.clear(balls)
+	end
+	RunService.Heartbeat:Connect(function()
+		local root, hum = getRoot(), getHumanoid()
+		for i = #balls, 1, -1 do
+			local b = balls[i]
+			if not b.Parent then
+				table.remove(balls, i)
+			elseif root and hum then
+				local offset = b.Position - root.Position
+				local reach = b.Size.X / 2 + 2.2
+				if offset.Magnitude < reach and hum.MoveDirection.Magnitude > 0.1 then
+					local kick = (offset * Vector3.new(1, 0, 1))
+					if kick.Magnitude > 0.1 then
+						b.AssemblyLinearVelocity = kick.Unit * (hum.WalkSpeed * 2.5 + 20) + Vector3.new(0, 22, 0)
+					end
+				end
+			end
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v8: PICKING PLAYERS + PLAYER FUN
+---------------------------------------------------------------------------
+do
+	local function pick(plr)
+		if not plr then
+			return
+		end
+		if Extra.setTarget then
+			Extra.setTarget(plr)
+		end
+		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		if root then
+			flashAt(root.Position, T.AccentGlow, 7, 0.35)
+		end
+		notify("Target", "Selected " .. plr.DisplayName .. " (@" .. plr.Name .. ")", 2)
+	end
+	Extra.pickTarget = pick
+
+	-- middle click a player (or near them on your screen) to select them
+	function Extra.pickUnderMouse()
+		local hit = Extra.castFromMouse(1500)
+		if hit then
+			local model = hit.Instance:FindFirstAncestorOfClass("Model")
+			while model do
+				local plr = Players:GetPlayerFromCharacter(model)
+				if plr and plr ~= player then
+					pick(plr)
+					return true
+				end
+				model = model:FindFirstAncestorOfClass("Model")
+			end
+		end
+		local loc = UserInputService:GetMouseLocation()
+		local best, bestDist = nil, 90
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local root = plr ~= player and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+			if root then
+				local screen, onScreen = camera:WorldToViewportPoint(root.Position)
+				if onScreen then
+					local d = (Vector2.new(screen.X, screen.Y) - loc).Magnitude
+					if d < bestDist then
+						best, bestDist = plr, d
+					end
+				end
+			end
+		end
+		if best then
+			pick(best)
+			return true
+		end
+		return false
+	end
+
+	function Extra.selectNearest()
+		local nearest = Extra.othersByDistance()[1]
+		if nearest then
+			pick(nearest.plr)
+		else
+			notify("Target", "Nobody else is here.", 2)
+		end
+	end
+
+	function Extra.cycleTarget(step)
+		local list = {}
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player then
+				table.insert(list, plr)
+			end
+		end
+		if #list == 0 then
+			notify("Target", "Nobody else is here.", 2)
+			return
+		end
+		table.sort(list, function(a, b)
+			return string.lower(a.DisplayName) < string.lower(b.DisplayName)
+		end)
+		local i = selectedTarget and table.find(list, selectedTarget) or 0
+		i = ((i - 1 + step) % #list) + 1
+		pick(list[i])
+	end
+
+	function Extra.flingNearest()
+		local nearest = Extra.othersByDistance(150)[1]
+		if not nearest then
+			notify("Fling", "Nobody within 150 studs.", 2)
+			return
+		end
+		task.spawn(flingPlayer, nearest.plr)
+	end
+end
+
+do -- COPY THEIR MOVES: play the same animations your target is playing
+	local copied = {} -- [animationId] = track
+	local timer = 0
+	local function stopAll()
+		for id, track in pairs(copied) do
+			pcall(track.Stop, track, 0.2)
+			copied[id] = nil
+		end
+	end
+	Extra.stopCopyMoves = stopAll
+	RunService.Heartbeat:Connect(function(dt)
+		if not State.CopyMoves then
+			if next(copied) then
+				stopAll()
+			end
+			return
+		end
+		timer += dt
+		if timer < 0.2 then
+			return
+		end
+		timer = 0
+		local target = selectedTarget
+		local theirHum = target and target.Character and target.Character:FindFirstChildOfClass("Humanoid")
+		local theirAnimator = theirHum and theirHum:FindFirstChildOfClass("Animator")
+		local myHum = getHumanoid()
+		local myAnimator = myHum and myHum:FindFirstChildOfClass("Animator")
+		if not theirAnimator or not myAnimator then
+			stopAll()
+			return
+		end
+		local seen = {}
+		for _, theirs in ipairs(theirAnimator:GetPlayingAnimationTracks()) do
+			local anim = theirs.Animation
+			local id = anim and anim.AnimationId
+			if id and id ~= "" then
+				seen[id] = true
+				local mine = copied[id]
+				if mine and mine.Animation == nil then
+					copied[id] = nil
+					mine = nil
+				end
+				if not mine then
+					local ok, track = pcall(function()
+						local a = Instance.new("Animation")
+						a.AnimationId = id
+						return myAnimator:LoadAnimation(a)
+					end)
+					if ok and track then
+						track.Priority = Enum.AnimationPriority.Action
+						track.Looped = theirs.Looped
+						pcall(track.Play, track, 0.15, math.max(theirs.WeightTarget, 0.01), theirs.Speed)
+						copied[id] = track
+						mine = track
+					end
+				end
+				if mine then
+					if not mine.IsPlaying then
+						pcall(mine.Play, mine, 0.15, math.max(theirs.WeightTarget, 0.01), theirs.Speed)
+					end
+					if math.abs(mine.Speed - theirs.Speed) > 0.05 then
+						mine:AdjustSpeed(theirs.Speed)
+					end
+					if theirs.Length > 0 and math.abs(mine.TimePosition - theirs.TimePosition) > 0.35 then
+						pcall(function()
+							mine.TimePosition = theirs.TimePosition
+						end)
+					end
+				end
+			end
+		end
+		for id, track in pairs(copied) do
+			if not seen[id] then
+				pcall(track.Stop, track, 0.2)
+				copied[id] = nil
+			end
+		end
+	end)
+end
+
+do -- MIRROR WALK: walk the way your target walks (or the opposite way)
+	local lastJump = 0
+	RunService.Stepped:Connect(function()
+		if not State.MirrorWalk then
+			return
+		end
+		local target = selectedTarget
+		local theirRoot = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+		local hum = getHumanoid()
+		if not theirRoot or not hum then
+			return
+		end
+		local v = theirRoot.AssemblyLinearVelocity
+		local flat = Vector3.new(v.X, 0, v.Z)
+		if flat.Magnitude > 2 then
+			local dir = flat.Unit
+			if State.MirrorStyle == "Opposite Way" then
+				dir = -dir
+			end
+			hum:Move(dir, false)
+		end
+		if v.Y > 12 and Extra.grounded(hum) and os.clock() - lastJump > 0.4 then
+			lastJump = os.clock()
+			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
+	end)
+end
+
+do -- EMOTES + COSTUMES ON OTHER PLAYERS (only you see them)
+	Extra.targetCostumes = {}
+	local party = {} -- [char] = true
+	local function pickFor(plr, choice)
+		if choice == "Random" then
+			local list = Extra.SHOWN_EMOTES
+			return list[(plr.UserId % #list) + 1]
+		end
+		return choice
+	end
+	function Extra.emoteTarget(choice)
+		local target = selectedTarget
+		local char = target and target.Character
+		if not char then
+			notify("Emotes", "Pick a player first (Players tab, or middle click them).", 3)
+			return
+		end
+		local name = pickFor(target, choice)
+		if choice == "Random" then
+			name = Extra.SHOWN_EMOTES[rng:NextInteger(1, #Extra.SHOWN_EMOTES)]
+		end
+		Extra.playEmoteOn(char, name, State.EmoteSpeed)
+		notify("Emotes", target.DisplayName .. " is doing " .. name .. " (only you see it)", 2.5)
+	end
+	function Extra.stopTargetEmote()
+		local char = selectedTarget and selectedTarget.Character
+		if char then
+			Extra.stopEmoteOn(char)
+		end
+	end
+	function Extra.everyoneEmote(choice)
+		local n = 0
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player and plr.Character then
+				Extra.playEmoteOn(plr.Character, pickFor(plr, choice), State.EmoteSpeed)
+				n += 1
+			end
+		end
+		notify("Emotes", n .. " players are dancing (only you see it)", 2.5)
+	end
+	function Extra.stopEveryoneEmote()
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player and plr.Character then
+				Extra.stopEmoteOn(plr.Character)
+			end
+		end
+		table.clear(party)
+	end
+	function Extra.dressTarget(name)
+		local target = selectedTarget
+		if not target then
+			if name ~= "None" then
+				notify("Costumes", "Pick a player first.", 2)
+			end
+			return
+		end
+		if name == "None" then
+			Extra.targetCostumes[target] = nil
+			if target.Character then
+				Extra.wearCostume(target.Character, "None")
+			end
+		else
+			Extra.targetCostumes[target] = name
+			notify("Costumes", target.DisplayName .. " is now a " .. name .. " (only you see it)", 2.5)
+		end
+	end
+	local timer = 0
+	RunService.Heartbeat:Connect(function(dt)
+		timer += dt
+		if timer < 0.4 then
+			return
+		end
+		timer = 0
+		for plr, name in pairs(Extra.targetCostumes) do
+			if plr.Parent ~= Players then
+				Extra.targetCostumes[plr] = nil
+			elseif plr.Character then
+				Extra.wearCostume(plr.Character, name)
+			end
+		end
+		if State.DanceParty then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				local char = plr ~= player and plr.Character
+				if char and not Extra.emoteOn(char) then
+					Extra.playEmoteOn(char, pickFor(plr, State.PartyEmote), State.EmoteSpeed)
+					party[char] = true
+				end
+			end
+		elseif next(party) then
+			for char in pairs(party) do
+				if char.Parent then
+					Extra.stopEmoteOn(char)
+				end
+			end
+			table.clear(party)
+		end
+	end)
+end
+
+do -- FREEZE (for you): stop a player, or everyone, in place on your screen
+	local frozen = {} -- [plr] = { clone, char }
+	local function hideReal(char, hidden)
+		for _, obj in ipairs(char:GetDescendants()) do
+			if obj:IsA("BasePart") or obj:IsA("Decal") then
+				obj.LocalTransparencyModifier = hidden and 1 or 0
+			end
+		end
+	end
+	local function freeze(plr)
+		local char = plr.Character
+		if not char or frozen[plr] then
+			return
+		end
+		local ok, clone = pcall(function()
+			local was = char.Archivable
+			char.Archivable = true
+			local c = char:Clone()
+			char.Archivable = was
+			return c
+		end)
+		if not ok or not clone then
+			return
+		end
+		for _, obj in ipairs(clone:GetDescendants()) do
+			if obj:IsA("BaseScript") or obj:IsA("Sound") or obj:IsA("ForceField") then
+				obj:Destroy()
+			elseif obj:IsA("BasePart") then
+				obj.Anchored = true
+				obj.CanCollide = false
+				obj.CanQuery = false
+				obj.CanTouch = false
+			elseif obj:IsA("Humanoid") then
+				obj.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+			end
+		end
+		clone.Name = "ChinsFrozen"
+		clone.Parent = fxFolder
+		frozen[plr] = { clone = clone, char = char }
+	end
+	local function unfreeze(plr)
+		local f = frozen[plr]
+		if f then
+			f.clone:Destroy()
+			if f.char.Parent then
+				hideReal(f.char, false)
+			end
+			frozen[plr] = nil
+		end
+	end
+	function Extra.freezeTarget()
+		local target = selectedTarget
+		if not target then
+			notify("Freeze", "Pick a player first.", 2)
+			return
+		end
+		if frozen[target] then
+			unfreeze(target)
+			notify("Freeze", target.DisplayName .. " is moving again.", 2)
+		else
+			freeze(target)
+			notify("Freeze", target.DisplayName .. " is frozen (only for you). Press again to unfreeze.", 3)
+		end
+	end
+	function Extra.unfreezeAll()
+		for plr in pairs(frozen) do
+			unfreeze(plr)
+		end
+	end
+	local tint
+	RunService.RenderStepped:Connect(function()
+		if State.FreezeTime then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= player and not frozen[plr] then
+					freeze(plr)
+				end
+			end
+			if not tint then
+				tint = create("ColorCorrectionEffect", { Name = "ChinsTimeStop", Saturation = -0.75, Contrast = 0.15, TintColor = Color3.fromRGB(210, 225, 255), Parent = game:GetService("Lighting") })
+			end
+		elseif tint then
+			tint:Destroy()
+			tint = nil
+			Extra.unfreezeAll()
+		end
+		for plr, f in pairs(frozen) do
+			if plr.Parent ~= Players or plr.Character ~= f.char then
+				unfreeze(plr) -- they left or respawned
+			else
+				hideReal(f.char, true)
+			end
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v8: BUILDER TOOLS (handy when you're making your game)
+---------------------------------------------------------------------------
+do -- PART INSPECTOR: point at a part to see what it is
+	local box = Extra.hudBox("ChinsInspector", UDim2.fromOffset(0, 0), UDim2.fromOffset(300, 130))
+	local text = label({
+		RichText = true,
+		TextSize = 12,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Position = UDim2.fromOffset(10, 8),
+		Size = UDim2.new(1, -20, 1, -16),
+		Parent = box,
+	})
+	local outline = create("SelectionBox", { LineThickness = 0.05, SurfaceTransparency = 1, Parent = fxFolder })
+	local function round1(n)
+		return math.floor(n * 10 + 0.5) / 10
+	end
+	local function v3(v)
+		return round1(v.X) .. ", " .. round1(v.Y) .. ", " .. round1(v.Z)
+	end
+	local timer = 0
+	RunService.RenderStepped:Connect(function(dt)
+		if not State.Inspector then
+			box.Visible = false
+			outline.Adornee = nil
+			return
+		end
+		local loc = UserInputService:GetMouseLocation()
+		box.Position = UDim2.fromOffset(loc.X + 18, loc.Y + 10)
+		timer += dt
+		if timer < 0.08 then
+			return
+		end
+		timer = 0
+		local hit = Extra.castFromMouse(2000)
+		local part = hit and hit.Instance
+		if not part then
+			box.Visible = false
+			outline.Adornee = nil
+			return
+		end
+		outline.Adornee = part
+		outline.Color3 = T.Accent
+		local dim = hex(T.SubText)
+		local path = part:GetFullName()
+		if #path > 70 then
+			path = "..." .. string.sub(path, -67)
+		end
+		local lines = {
+			'<font color="' .. hex(T.Accent) .. '"><b>' .. Extra.richSafe(part.Name) .. "</b></font>  <font color=\"" .. dim .. "\">" .. part.ClassName .. "</font>",
+			'<font color="' .. dim .. '">' .. Extra.richSafe(path) .. "</font>",
+		}
+		if part:IsA("BasePart") then
+			table.insert(lines, "Size  " .. v3(part.Size) .. "    Pos  " .. v3(part.Position))
+			table.insert(lines, "Material  " .. part.Material.Name .. "    Color  " .. hex(part.Color))
+			table.insert(lines, "Anchored " .. tostring(part.Anchored) .. "   Collide " .. tostring(part.CanCollide)
+				.. "   See-through " .. round1(part.Transparency))
+		end
+		table.insert(lines, '<font color="' .. dim .. '">Distance  ' .. math.floor((hit.Position - camera.CFrame.Position).Magnitude) .. " studs</font>")
+		text.Text = table.concat(lines, "\n")
+		box.Visible = true
+	end)
+end
+
+do -- MEASURE TOOL: click two spots to see how far apart they are
+	local points = {}
+	local line, tagAnchor
+	local dots = {}
+	function Extra.clearMeasure()
+		table.clear(points)
+		for _, d in ipairs(dots) do
+			d:Destroy()
+		end
+		table.clear(dots)
+		if line then
+			line:Destroy()
+			line = nil
+		end
+		if tagAnchor then
+			tagAnchor.board:Destroy()
+			tagAnchor.part:Destroy()
+			tagAnchor = nil
+		end
+	end
+	function Extra.measureClick()
+		if not State.Measure then
+			return false
+		end
+		local hit = Extra.castFromMouse(3000)
+		if not hit then
+			return true
+		end
+		if #points >= 2 then
+			Extra.clearMeasure()
+		end
+		table.insert(points, hit.Position)
+		table.insert(dots, fxPart({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.6, Color = T.Accent, CFrame = CFrame.new(hit.Position) }))
+		if #points == 2 then
+			local a, b = points[1], points[2]
+			local len = (b - a).Magnitude
+			line = fxPart({ Size = Vector3.new(0.12, 0.12, len), Color = T.Accent, CFrame = CFrame.lookAt(a, b) * CFrame.new(0, 0, -len / 2) })
+			local anchor = fxPart({ Size = Vector3.one * 0.1, Transparency = 1, CFrame = CFrame.new(a:Lerp(b, 0.5)) })
+			local tagBoard, tagText = Extra.worldTag(anchor, "", T.White, 1.5)
+			tagAnchor = { board = tagBoard, part = anchor }
+			tagBoard.Size = UDim2.fromOffset(220, 46)
+			tagText.RichText = true
+			local flat = Vector3.new(b.X - a.X, 0, b.Z - a.Z).Magnitude
+			tagText.Text = string.format("<b>%.1f studs</b>\n<font size=\"12\">flat %.1f  •  up/down %.1f</font>", len, flat, b.Y - a.Y)
+			notify("Measure", string.format("%.1f studs apart", len), 3)
+		end
+		return true
+	end
+	RunService.Heartbeat:Connect(function()
+		if not State.Measure and #points > 0 then
+			Extra.clearMeasure()
+		end
+	end)
+end
+
+do -- COORDINATES: your position on screen
+	local box = Extra.hudBox("ChinsCoords", UDim2.new(0, 12, 1, -86), UDim2.fromOffset(250, 40))
+	local text = label({
+		RichText = true,
+		TextSize = 13,
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -20, 1, 0),
+		Parent = box,
+	})
+	local DIRS = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
+	RunService.RenderStepped:Connect(function()
+		local root = getRoot()
+		box.Visible = State.Coordinates and root ~= nil
+		if not box.Visible then
+			return
+		end
+		local p = root.Position
+		local look = root.CFrame.LookVector
+		local heading = (math.deg(math.atan2(look.X, -look.Z)) + 360) % 360
+		local dir = DIRS[math.floor((heading + 22.5) / 45) % 8 + 1]
+		text.Text = string.format('<font color="%s">XYZ</font>  %.1f, %.1f, %.1f   <font color="%s">%s</font>',
+			hex(T.Accent), p.X, p.Y, p.Z, hex(T.SubText), dir)
+	end)
+end
+
+---------------------------------------------------------------------------
+-- v8: INPUT FOR THE NEW TOOLS
+---------------------------------------------------------------------------
+do
+	-- is the mouse over the open menu? (so clicking a button doesn't also fire a toy)
+	function Extra.mouseOverMenu()
+		local main = Extra.Main
+		if not main or not gui.Enabled then
+			return false
+		end
+		local obj = main
+		while obj and obj ~= gui do
+			if obj:IsA("GuiObject") and not obj.Visible then
+				return false
+			end
+			obj = obj.Parent
+		end
+		local loc = UserInputService:GetMouseLocation()
+		local p, size = main.AbsolutePosition, main.AbsoluteSize
+		return loc.X >= p.X and loc.Y >= p.Y and loc.X <= p.X + size.X and loc.Y <= p.Y + size.Y
+	end
+
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed or UserInputService:GetFocusedTextBox() then
+			return
+		end
+		local kind = input.UserInputType
+		if kind == Enum.UserInputType.MouseButton3 then
+			if State.MiddleClickSelect then
+				Extra.pickUnderMouse()
+			end
+		elseif kind == Enum.UserInputType.MouseButton1 and not State.Freecam then
+			if Extra.aimTrainerClick() then
+				return
+			end
+			if Extra.measureClick() then
+				return
+			end
+			if State.Paintball then
+				Extra.shootPaint()
+			end
+			if State.GlowSword then
+				Extra.swingSword()
+			end
+		elseif kind == Enum.UserInputType.Keyboard then
+			local key = input.KeyCode
+			if KEYBINDS.ChargeJump and key == KEYBINDS.ChargeJump then
+				Extra.startCharge()
+			elseif KEYBINDS.Flip and key == KEYBINDS.Flip then
+				Extra.doFlip(keyDown(Enum.KeyCode.LeftShift) or keyDown(Enum.KeyCode.RightShift))
+			elseif KEYBINDS.Slide and key == KEYBINDS.Slide then
+				Extra.powerSlide()
+			elseif KEYBINDS.NextTarget and key == KEYBINDS.NextTarget then
+				Extra.cycleTarget(1)
+			elseif KEYBINDS.PrevTarget and key == KEYBINDS.PrevTarget then
+				Extra.cycleTarget(-1)
+			elseif KEYBINDS.EmoteToggle and key == KEYBINDS.EmoteToggle then
+				Extra.toggleEmote()
+			elseif KEYBINDS.EmoteRandom and key == KEYBINDS.EmoteRandom then
+				Extra.randomEmote()
+			end
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if KEYBINDS.ChargeJump and input.KeyCode == KEYBINDS.ChargeJump then
+			Extra.releaseCharge()
+		end
+	end)
+end
+
+do -- panic also stops emotes, frozen players and costumes on other people
+	local oldPanic = panic
+	panic = function()
+		oldPanic()
+		Extra.stopEmote()
+		Extra.stopEveryoneEmote()
+		Extra.unfreezeAll()
+		for plr in pairs(Extra.targetCostumes) do
+			Extra.targetCostumes[plr] = nil
+			if plr.Character then
+				Extra.wearCostume(plr.Character, "None")
+			end
 		end
 	end
 end
@@ -9563,6 +12421,17 @@ local bhopToggle = Toggle(pMove, {
 		State.BunnyHop = on
 	end,
 })
+Slider(pMove, {
+	Name = "Bunny Hop Boost",
+	Min = 0,
+	Max = 30,
+	Default = State.HopBoost,
+	Callback = function(v)
+		State.HopBoost = v
+	end,
+})
+InfoRow(pMove, "Boost above 0 makes you a bit faster with every hop in a row.")
+
 local airWalkToggle = Toggle(pMove, {
 	Name = "Air Walk",
 	Desc = "Walk on thin air. Jump to climb, Ctrl / Q to go down.",
@@ -9945,6 +12814,83 @@ Dropdown(pMove, {
 	end,
 })
 
+Section(pMove, "Tricks")
+Toggle(pMove, {
+	Name = "Charge Jump",
+	Desc = "Hold J on the ground, let go to launch. Hold longer = higher",
+	Callback = function(on)
+		State.ChargeJump = on
+	end,
+})
+Slider(pMove, {
+	Name = "Charge Jump Power",
+	Min = 50,
+	Max = 300,
+	Default = State.ChargeJumpPower,
+	Callback = function(v)
+		State.ChargeJumpPower = v
+	end,
+})
+Toggle(pMove, {
+	Name = "Flips",
+	Desc = "T for a backflip, Shift + T for a front flip (works in the air too)",
+	Callback = function(on)
+		State.Flips = on
+	end,
+})
+Toggle(pMove, {
+	Name = "Power Slide",
+	Desc = "Press C while you run to slide along the ground",
+	Callback = function(on)
+		State.PowerSlide = on
+	end,
+})
+Toggle(pMove, {
+	Name = "Wall Run",
+	Desc = "Jump next to a wall to run along it. Jump again to kick off",
+	Callback = function(on)
+		State.WallRun = on
+	end,
+})
+Toggle(pMove, {
+	Name = "Auto Jump Obstacles",
+	Desc = "Hop over small things in front of you by yourself",
+	Callback = function(on)
+		State.AutoJump = on
+	end,
+})
+Toggle(pMove, {
+	Name = "Moonwalk",
+	Desc = "Walk forward while facing backward, smooth",
+	Callback = function(on)
+		State.Moonwalk = on
+	end,
+})
+InfoRow(pMove, "Change the J, T and C keys in Settings > Keybinds.")
+
+Section(pMove, "Camera Feel")
+Toggle(pMove, {
+	Name = "Landing Shake",
+	Desc = "The camera shakes when you land from high up",
+	Callback = function(on)
+		State.LandingShake = on
+	end,
+})
+Toggle(pMove, {
+	Name = "Camera Bob",
+	Desc = "The camera bobs a little while you walk",
+	Callback = function(on)
+		State.CameraBob = on
+	end,
+})
+Toggle(pMove, {
+	Name = "Speed FOV",
+	Desc = "Your view widens the faster you go",
+	Callback = function(on)
+		State.SpeedFOV = on
+	end,
+})
+
 Section(pMove, "Physics")
 local gravitySlider = Slider(pMove, {
 	Name = "Gravity",
@@ -10323,6 +13269,65 @@ Toggle(pCombat, {
 })
 
 
+Section(pCombat, "Practice")
+Toggle(pCombat, {
+	Name = "Aim Trainer",
+	NoConfig = true,
+	Desc = "Targets pop up around you. Click them before they shrink away",
+	Callback = function(on)
+		State.AimTrainer = on
+		if on then
+			Extra.resetAimTrainer()
+		end
+	end,
+})
+Slider(pCombat, {
+	Name = "Targets At Once",
+	Min = 1,
+	Max = 8,
+	Default = State.AimTargets,
+	Callback = function(v)
+		State.AimTargets = v
+	end,
+})
+Slider(pCombat, {
+	Name = "Target Size",
+	Min = 0.6,
+	Max = 4,
+	Step = 0.1,
+	Default = State.AimTargetSize,
+	Suffix = " studs",
+	Callback = function(v)
+		State.AimTargetSize = v
+	end,
+})
+ButtonRow(pCombat, {
+	{
+		"Reset Score",
+		function()
+			Extra.resetAimTrainer()
+			notify("Aim Trainer", "Score reset.", 2)
+		end,
+		"secondary",
+	},
+})
+
+Section(pCombat, "Info")
+Toggle(pCombat, {
+	Name = "Nearby Players List",
+	Desc = "A list of the closest players with distance and health",
+	Callback = function(on)
+		State.NearbyList = on
+	end,
+})
+Toggle(pCombat, {
+	Name = "Damage Direction",
+	Desc = "When you get hurt, a red mark points at the closest player",
+	Callback = function(on)
+		State.DamageDirection = on
+	end,
+})
+
 end
 
 
@@ -10667,6 +13672,48 @@ Toggle(pVis, {
 	Desc = "You leave glowing footprints that fade away",
 	Callback = function(on)
 		State.Footprints = on
+	end,
+})
+
+Section(pVis, "Fun Visuals")
+Toggle(pVis, {
+	Name = "Big Heads",
+	Desc = "Everyone else gets a giant head (only you see it)",
+	Callback = function(on)
+		State.BigHeads = on
+	end,
+})
+Slider(pVis, {
+	Name = "Big Head Size",
+	Min = 1.5,
+	Max = 5,
+	Step = 0.1,
+	Default = State.BigHeadSize,
+	Suffix = "x",
+	Callback = function(v)
+		State.BigHeadSize = v
+	end,
+})
+Toggle(pVis, {
+	Name = "Speed Lines",
+	Desc = "Anime streaks on your screen when you go really fast",
+	Callback = function(on)
+		State.SpeedLines = on
+	end,
+})
+Toggle(pVis, {
+	Name = "Afterimages",
+	Desc = "Glowing copies of you trail behind when you move",
+	Callback = function(on)
+		State.Afterimages = on
+	end,
+})
+Toggle(pVis, {
+	Name = "Rainbow Afterimages",
+	Desc = "Make the afterimages cycle through colors",
+	NoHud = true,
+	Callback = function(on)
+		State.AfterimageRainbow = on
 	end,
 })
 
@@ -11288,6 +14335,110 @@ Slider(pFun, {
 	end,
 })
 
+Section(pFun, "Toys (only you see these)")
+local toyToggles = {}
+local function exclusiveToy(name)
+	-- only one click toy at a time, so one click doesn't fire three things
+	for other, api in pairs(toyToggles) do
+		if other ~= name and api.Get() then
+			api.Set(false)
+		end
+	end
+end
+toyToggles.Paintball = Toggle(pFun, {
+	Name = "Paintball Gun",
+	Desc = "Click to splat paint on anything",
+	Callback = function(on)
+		State.Paintball = on
+		if on then
+			exclusiveToy("Paintball")
+		end
+	end,
+})
+Dropdown(pFun, {
+	Name = "Paint Color",
+	Options = Extra.PAINT_COLORS,
+	Default = State.PaintColor,
+	Callback = function(v)
+		State.PaintColor = v
+	end,
+})
+toyToggles.Bubbles = Toggle(pFun, {
+	Name = "Bubble Blower",
+	Desc = "Hold click to blow floaty bubbles",
+	Callback = function(on)
+		State.Bubbles = on
+		if on then
+			exclusiveToy("Bubbles")
+		end
+	end,
+})
+toyToggles.Laser = Toggle(pFun, {
+	Name = "Laser Eyes",
+	Desc = "Hold click to shoot lasers out of your eyes",
+	Callback = function(on)
+		State.LaserEyes = on
+		if on then
+			exclusiveToy("Laser")
+		end
+	end,
+})
+toyToggles.Sword = Toggle(pFun, {
+	Name = "Glow Sword",
+	Desc = "A glowing sword in your hand. Click to swing it",
+	Callback = function(on)
+		State.GlowSword = on
+		if on then
+			exclusiveToy("Sword")
+		end
+	end,
+})
+Toggle(pFun, {
+	Name = "Rainbow Road",
+	Desc = "Leave a trail of rainbow tiles where you walk",
+	Callback = function(on)
+		State.RainbowRoad = on
+	end,
+})
+ButtonRow(pFun, {
+	{
+		"Fireworks!",
+		function()
+			Extra.fireworks(12)
+		end,
+	},
+	{
+		"Confetti",
+		function()
+			Extra.confetti()
+		end,
+	},
+})
+ButtonRow(pFun, {
+	{
+		"Spawn Bouncy Balls",
+		function()
+			Extra.spawnBalls(5)
+		end,
+		"secondary",
+	},
+	{
+		"Clear Balls",
+		function()
+			Extra.clearBalls()
+		end,
+		"secondary",
+	},
+	{
+		"Clear Paint",
+		function()
+			Extra.clearPaint()
+		end,
+		"secondary",
+	},
+})
+InfoRow(pFun, "Walk into the bouncy balls to kick them around.")
+
 Section(pFun, "Part Magnet")
 Toggle(pFun, {
 	Name = "Part Magnet",
@@ -11360,11 +14511,205 @@ InfoRow(pFun, "Only moves parts Roblox lets your computer control (usually ones 
 end
 
 ---------------------------------------------------------------------------
--- PAGE 5: PLAYERS
+-- PAGE 5: ANIMATIONS
+---------------------------------------------------------------------------
+do
+local pAnim = addTab("Animations", 5)
+
+Section(pAnim, "Now Playing")
+local nowLabel = InfoRow(pAnim, "")
+function Extra.refreshEmoteLabel()
+	local name = player.Character and Extra.emoteOn(player.Character)
+	if name and (string.sub(name, 1, 6) == "Walk: " or Extra.EMOTE_BY_NAME[name].category == "Hidden") then
+		name = nil
+	end
+	nowLabel.Text = "NOW PLAYING:  " .. (name and ('<font color="' .. hex(T.Text) .. '">' .. name .. "</font>")
+		or ('<font color="' .. hex(T.Dim) .. '">nothing</font>'))
+end
+Extra.refreshEmoteLabel()
+do
+	local timer = 0
+	RunService.Heartbeat:Connect(function(dt)
+		timer += dt
+		if timer > 0.3 then
+			timer = 0
+			Extra.refreshEmoteLabel()
+		end
+	end)
+end
+ButtonRow(pAnim, {
+	{
+		"Stop",
+		function()
+			Extra.stopEmote()
+		end,
+		"danger",
+	},
+	{
+		"Random!",
+		function()
+			Extra.randomEmote()
+		end,
+	},
+	{
+		"Play Last Again",
+		function()
+			Extra.playEmote(Extra.lastEmote or "Floss")
+		end,
+		"secondary",
+	},
+})
+Slider(pAnim, {
+	Name = "Emote Speed",
+	Min = 0.25,
+	Max = 3,
+	Step = 0.05,
+	Default = State.EmoteSpeed,
+	Suffix = "x",
+	Callback = function(v)
+		State.EmoteSpeed = v
+	end,
+})
+Toggle(pAnim, {
+	Name = "Stop Emote When You Walk",
+	Desc = "Walking stops a full-body emote (arm-only ones keep going)",
+	Default = true,
+	NoHud = true,
+	Callback = function(on)
+		State.EmoteStopOnMove = on
+	end,
+})
+InfoRow(pAnim, "These are made by the menu, so they work in any game, even without owning emotes.")
+
+local TAB_TITLES = { Goofy = "Goofy", Dances = "Dances", Poses = "Poses", Moves = "Moves & Tricks" }
+for _, cat in ipairs(Extra.EMOTE_TABS) do
+	Section(pAnim, TAB_TITLES[cat] or cat)
+	local names = Extra.EMOTE_CATEGORIES[cat] or {}
+	for i = 1, #names, 3 do
+		local row = {}
+		for j = i, math.min(i + 2, #names) do
+			local name = names[j]
+			table.insert(row, {
+				name,
+				function()
+					Extra.playEmote(name)
+				end,
+				"secondary",
+			})
+		end
+		ButtonRow(pAnim, row)
+	end
+end
+
+Section(pAnim, "Walk Style")
+Dropdown(pAnim, {
+	Name = "Walk Style",
+	Options = Extra.WALK_STYLES,
+	Default = State.WalkStyle,
+	Callback = function(v)
+		State.WalkStyle = v
+	end,
+})
+InfoRow(pAnim, "Changes how your arms and body move while you walk. Your legs keep walking.")
+
+Section(pAnim, "Costumes")
+Dropdown(pAnim, {
+	Name = "Costume",
+	Options = Extra.COSTUME_NAMES,
+	Default = State.Costume,
+	Callback = function(v)
+		State.Costume = v
+	end,
+})
+Slider(pAnim, {
+	Name = "Wing Speed",
+	Min = 0.25,
+	Max = 2,
+	Step = 0.05,
+	Default = State.WingSpeed,
+	Suffix = "x",
+	Callback = function(v)
+		State.WingSpeed = v
+	end,
+})
+InfoRow(pAnim, "The wings really flap. Swarm turns you into a bee by itself (Players tab).")
+
+Section(pAnim, "Make Others Do It (only you see)")
+Dropdown(pAnim, {
+	Name = "Emote For Others",
+	Options = Extra.PARTY_EMOTES,
+	Default = State.PartyEmote,
+	Callback = function(v)
+		State.PartyEmote = v
+	end,
+})
+ButtonRow(pAnim, {
+	{
+		"Target Does It",
+		function()
+			Extra.emoteTarget(State.PartyEmote)
+		end,
+	},
+	{
+		"Everyone Does It",
+		function()
+			Extra.everyoneEmote(State.PartyEmote)
+		end,
+	},
+	{
+		"Stop Them",
+		function()
+			Extra.stopTargetEmote()
+			Extra.stopEveryoneEmote()
+		end,
+		"danger",
+	},
+})
+Toggle(pAnim, {
+	Name = "Dance Party",
+	NoConfig = true,
+	Desc = "Everyone keeps dancing, even after they respawn (only you see it)",
+	Callback = function(on)
+		State.DanceParty = on
+	end,
+})
+InfoRow(pAnim, "DRESS YOUR TARGET AS:")
+do
+	local names = {}
+	for _, name in ipairs(Extra.COSTUME_NAMES) do
+		if name ~= "None" then
+			table.insert(names, name)
+		end
+	end
+	table.insert(names, "None")
+	for i = 1, #names, 3 do
+		local row = {}
+		for j = i, math.min(i + 2, #names) do
+			local name = names[j]
+			table.insert(row, {
+				name == "None" and "Take It Off" or name,
+				function()
+					Extra.dressTarget(name)
+				end,
+				name == "None" and "danger" or "secondary",
+			})
+		end
+		ButtonRow(pAnim, row)
+	end
+end
+InfoRow(pAnim, "Pick the target in the Players tab, or middle click them.")
+
+Section(pAnim, "Who Sees This?")
+InfoRow(pAnim, "Emotes, costumes and avatar pictures only show on your screen. Other players see your "
+	.. "normal character, so nobody else can see you doing them.")
+end
+
+---------------------------------------------------------------------------
+-- PAGE 6: PLAYERS
 ---------------------------------------------------------------------------
 local updatePlayerCount, renderTargetLabel, addEntry, removeEntry
 do
-local pPlayers = addTab("Players", 5)
+local pPlayers = addTab("Players", 6)
 
 local playerCount = InfoRow(pPlayers, "")
 function updatePlayerCount()
@@ -11634,6 +14979,16 @@ Dropdown(pPlayers, {
 		State.SwarmPattern = v
 	end,
 })
+Toggle(pPlayers, {
+	Name = "Bee Mode While Swarming",
+	Desc = "Turn into a buzzing bee with flapping wings while you swarm",
+	Default = true,
+	NoHud = true,
+	Callback = function(on)
+		State.SwarmBee = on
+	end,
+})
+
 
 Section(pPlayers, "Target Tools")
 ButtonRow(pPlayers, {
@@ -11853,13 +15208,96 @@ Toggle(pPlayers, {
 })
 
 
+Section(pPlayers, "Picking Players")
+Toggle(pPlayers, {
+	Name = "Middle Click To Select",
+	Desc = "Middle click a player (or near them) to make them your target",
+	Default = true,
+	NoHud = true,
+	Callback = function(on)
+		State.MiddleClickSelect = on
+	end,
+})
+ButtonRow(pPlayers, {
+	{
+		"Nearest",
+		function()
+			Extra.selectNearest()
+		end,
+	},
+	{
+		"< Previous",
+		function()
+			Extra.cycleTarget(-1)
+		end,
+		"secondary",
+	},
+	{
+		"Next >",
+		function()
+			Extra.cycleTarget(1)
+		end,
+		"secondary",
+	},
+})
+InfoRow(pPlayers, "Keys: [ for the previous player and ] for the next one.")
+
+Section(pPlayers, "Player Fun")
+Toggle(pPlayers, {
+	Name = "Copy Their Moves",
+	NoConfig = true,
+	Desc = "Play the same animations and emotes your target is doing",
+	Callback = function(on)
+		State.CopyMoves = on
+		if on and not selectedTarget then
+			notify("Copy Moves", "Pick a player first, then you'll copy them.", 3)
+		end
+	end,
+})
+Toggle(pPlayers, {
+	Name = "Mirror Walk",
+	NoConfig = true,
+	Desc = "Walk wherever your target walks, and jump when they jump",
+	Callback = function(on)
+		State.MirrorWalk = on
+		if on and not selectedTarget then
+			notify("Mirror Walk", "Pick a player first, then you'll mirror them.", 3)
+		end
+	end,
+})
+Dropdown(pPlayers, {
+	Name = "Mirror Style",
+	Options = { "Same Way", "Opposite Way" },
+	Default = State.MirrorStyle,
+	Callback = function(v)
+		State.MirrorStyle = v
+	end,
+})
+ButtonRow(pPlayers, {
+	{
+		"Freeze Them (for you)",
+		function()
+			Extra.freezeTarget()
+		end,
+		"secondary",
+	},
+	{
+		"Fling Nearest",
+		function()
+			Extra.flingNearest()
+		end,
+		"danger",
+	},
+})
+InfoRow(pPlayers, "Make them dance or wear a costume in the Animations tab.")
+
 end
 
 ---------------------------------------------------------------------------
--- PAGE 6: WORLD
+-- PAGE 7: WORLD
 ---------------------------------------------------------------------------
 do
-local pWorld = addTab("World", 6)
+local pWorld = addTab("World", 7)
 
 Section(pWorld, "Weather")
 Dropdown(pWorld, {
@@ -12127,6 +15565,39 @@ ButtonRow(pWorld, {
 	},
 })
 
+Section(pWorld, "Time")
+Toggle(pWorld, {
+	Name = "Freeze Time",
+	NoConfig = true,
+	Desc = "Everyone else stops in place and the world goes gray (only for you)",
+	Callback = function(on)
+		State.FreezeTime = on
+	end,
+})
+
+Section(pWorld, "Builder Tools")
+Toggle(pWorld, {
+	Name = "Part Inspector",
+	Desc = "Point at any part to see its name, path, size and more",
+	Callback = function(on)
+		State.Inspector = on
+	end,
+})
+Toggle(pWorld, {
+	Name = "Measure Tool",
+	Desc = "Click two spots to see how far apart they are",
+	Callback = function(on)
+		State.Measure = on
+	end,
+})
+Toggle(pWorld, {
+	Name = "Show Coordinates",
+	Desc = "Your exact position and which way you face",
+	Callback = function(on)
+		State.Coordinates = on
+	end,
+})
+
 Section(pWorld, "Server")
 local serverLabel = InfoRow(pWorld, "")
 local uptimeLabel = InfoRow(pWorld, "")
@@ -12178,11 +15649,11 @@ end
 
 
 ---------------------------------------------------------------------------
--- PAGE 7: SETTINGS
+-- PAGE 8: SETTINGS
 ---------------------------------------------------------------------------
 local computeScale, fab, FAB_DEFAULT_POS
 do
-local pSettings = addTab("Settings", 7)
+local pSettings = addTab("Settings", 8)
 hudRegister = false
 
 Section(pSettings, "Colors")
@@ -12559,6 +16030,14 @@ KeybindRow(pSettings, "Fireball", "Throw Fireball")
 KeybindRow(pSettings, "CommandBar", "Command Bar")
 KeybindRow(pSettings, "GroundPound", "Ground Pound")
 KeybindRow(pSettings, "Rewind", "Rewind (hold)")
+KeybindRow(pSettings, "ChargeJump", "Charge Jump (hold)")
+KeybindRow(pSettings, "Flip", "Flip (Shift = front flip)")
+KeybindRow(pSettings, "Slide", "Power Slide")
+KeybindRow(pSettings, "NextTarget", "Next Player")
+KeybindRow(pSettings, "PrevTarget", "Previous Player")
+KeybindRow(pSettings, "EmoteToggle", "Play / Stop Last Emote")
+KeybindRow(pSettings, "EmoteRandom", "Random Emote")
+
 
 InfoRow(pSettings, "Click a key box, then press the new key. Press <b>X</b> or Backspace to unbind it. Esc cancels.")
 
@@ -12668,11 +16147,11 @@ ButtonRow(pSettings, {
 end
 
 ---------------------------------------------------------------------------
--- PAGE 8: CREDITS
+-- PAGE 9: CREDITS
 ---------------------------------------------------------------------------
 local card
 do
-local pCredits = addTab("Credits", 8)
+local pCredits = addTab("Credits", 9)
 
 card = create("Frame", {
 	Size = UDim2.new(1, 0, 0, 150),
